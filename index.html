@@ -279,6 +279,26 @@
     opacity:0;pointer-events:none;transition:opacity .2s;
   }
   .toast.show{opacity:1}
+  /* operação pelo cartão */
+  .card-wait{text-align:center}
+  .wait-orb{
+    width:5.5rem;height:5.5rem;margin:1.1rem auto;border-radius:999px;
+    background:var(--felt);color:#fbbf24;display:flex;align-items:center;justify-content:center;
+  }
+  .wait-amount{font-family:var(--display);font-size:2.6rem;font-weight:800;line-height:1.05;overflow-wrap:anywhere;margin-top:.4rem}
+  .stage-dots{display:flex;justify-content:center;gap:.5rem;margin-top:.9rem}
+  .stage-dots span{width:.7rem;height:.7rem;border-radius:999px;background:var(--border)}
+  .stage-dots span.on{background:var(--gold)}
+  .manual-list{display:grid;gap:.6rem;margin-top:.9rem;text-align:left}
+  .manual-player{
+    display:flex;align-items:center;gap:.75rem;width:100%;background:var(--bg);
+    border-radius:1rem;padding:.85rem 1rem;font-weight:700;text-align:left;
+  }
+  .manual-player:active{background:var(--surface-alt)}
+  .result-check{
+    width:4.5rem;height:4.5rem;margin:0 auto;border-radius:999px;color:#fff;
+    display:flex;align-items:center;justify-content:center;
+  }
   @media print{.tabbar,.toast{display:none}}
 </style>
 </head>
@@ -744,7 +764,7 @@ var scanning = false, scanPurpose = "select", abortCtrl = null;
 function nfcAvailable(){ return typeof window !== "undefined" && "NDEFReader" in window; }
 function nfcHint(){
   if (nfcAvailable())
-    return "Leitura NFC pronta: toque em Ler tag e encoste o cartão do jogador no verso do celular.";
+    return "Leitura NFC pronta: nas operações, aproxime o cartão quando a tela pedir. Toque em Ler tag para deixar a leitura ativa e selecionar encostando o cartão.";
   if (!window.isSecureContext)
     return "Aqui a leitura NFC não está liberada: a Web NFC exige HTTPS. Publique este arquivo no GitHub Pages e abra o endereço no Chrome do Android. Enquanto isso, selecione o jogador tocando nele na lista.";
   return "Neste navegador a leitura NFC não está disponível — ela só funciona no Chrome do Android. Abra esta página (GitHub Pages, HTTPS) no Chrome do celular para encostar os cartões; aqui, selecione o jogador tocando nele na lista.";
@@ -782,41 +802,63 @@ function bindTagTo(playerId, tagId){
     core.selectedId = playerId;
   }, { undo:false });
 }
+var lastRead = { tagId:null, at:0 };
+var ignoreTag = { tagId:null, until:0 };
 function handleTagRead(event){
   if (!game) return;
   var text = readTagText(event);
   var serial = event.serialNumber && event.serialNumber.trim() ? event.serialNumber.trim() : null;
   var tagId = text || serial;
   if (!tagId){
-    toast("Tag lida, mas sem identificação. Grave um texto nela (ex.: JOGADOR-1) no NFC Tools.");
+    if (cardWait){ cardWait.error = "Li uma tag sem identificação. Grave um texto nela (ex.: JOGADOR-1) no NFC Tools, ou aproxime outro cartão."; render(); }
+    else toast("Tag lida, mas sem identificação. Grave um texto nela (ex.: JOGADOR-1) no NFC Tools.");
     return;
   }
+  /* Mesma tag encostada de novo em seguida não executa nada duas vezes:
+     vale para a operação recém-concluída e para a 1ª etapa da transferência. */
+  var agora = Date.now();
+  if (tagId === ignoreTag.tagId && agora < ignoreTag.until) return;
+  if (tagId === lastRead.tagId && agora - lastRead.at < 900) return;
+  lastRead = { tagId:tagId, at:agora };
   if (navigator.vibrate) navigator.vibrate(80);
 
-  if (scanPurpose === "bind"){
+  if (scanPurpose === "bind" && !cardWait){
     var sel = selected();
     if (sel){ bindTagTo(sel.id, tagId); toast("Tag " + tagId + " vinculada a " + sel.nome + "."); }
-    stopScan();
+    scanPurpose = "select"; /* leitura continua ativa para selecionar */
+    render();
     return;
   }
   var known = game.players.filter(function(p){
     return p.tagId && (p.tagId === text || p.tagId === serial);
   })[0];
+  var m = text ? /^JOGADOR-(\d+)$/i.exec(text) : null;
+  var autoTarget = (!known && m) ? game.players[Number(m[1]) - 1] : null;
+
+  if (cardWait){
+    if (known){ identifyForOperation(known, tagId); return; }
+    if (autoTarget){
+      bindTagTo(autoTarget.id, text.toUpperCase());
+      identifyForOperation(playerById(autoTarget.id), tagId);
+      return;
+    }
+    cardWait.unknown = { tagId:tagId, text:text };
+    cardWait.error = "";
+    cardWait.manual = false;
+    render();
+    return;
+  }
   if (known){
     unknownTag = null;
     selectPlayer(known.id);
     toast("Cartão de " + known.nome + " reconhecido.");
     return;
   }
-  var m = text ? /^JOGADOR-(\d+)$/i.exec(text) : null;
-  if (m){
-    var target = game.players[Number(m[1]) - 1];
-    if (target){
-      unknownTag = null;
-      bindTagTo(target.id, text.toUpperCase());
-      toast("Cartão de " + target.nome + " reconhecido e vinculado (" + text.toUpperCase() + ").");
-      return;
-    }
+  if (autoTarget){
+    unknownTag = null;
+    bindTagTo(autoTarget.id, text.toUpperCase());
+    toast("Cartão de " + autoTarget.nome + " reconhecido e vinculado (" + text.toUpperCase() + ").");
+    return;
   }
   unknownTag = { tagId: tagId, text: text };
   tab = "mesa";
@@ -824,31 +866,51 @@ function handleTagRead(event){
   toast("Tag desconhecida — vincule ao jogador selecionado ou toque em outro jogador.");
 }
 function startScan(purpose){
-  if (!nfcAvailable()){ toast(nfcHint()); return; }
-  stopScan();
+  if (!nfcAvailable()){
+    if (cardWait){ cardWait.error = nfcHint(); render(); }
+    else toast(nfcHint());
+    return;
+  }
+  /* Leitura já ativa (contínua na Mesa): só muda o destino da próxima
+     leitura, sem precisar de um novo gesto para o scan(). */
+  if (scanning){
+    scanPurpose = purpose;
+    if (purpose !== "operation") unknownTag = null;
+    render();
+    if (purpose === "bind")
+      toast("Encoste a tag que será o cartão de " + (selected() ? selected().nome : "jogador selecionado") + ".");
+    return;
+  }
   scanPurpose = purpose;
   unknownTag = null;
   var reader = new NDEFReader();
   abortCtrl = ("AbortController" in window) ? new AbortController() : null;
   reader.addEventListener("reading", handleTagRead);
   reader.addEventListener("readingerror", function(){
-    toast("Não consegui ler a tag — encoste de novo, devagar, no verso do celular.");
+    if (cardWait){
+      cardWait.error = "Não consegui ler o cartão — encoste de novo, devagar, no verso do celular.";
+      render();
+    } else {
+      toast("Não consegui ler a tag — encoste de novo, devagar, no verso do celular.");
+    }
   });
   var opts = abortCtrl ? { signal: abortCtrl.signal } : undefined;
   reader.scan(opts).then(function(){
     scanning = true;
     render();
-    toast(purpose === "bind"
-      ? "Encoste a tag que será o cartão de " + (selected() ? selected().nome : "jogador selecionado") + "."
-      : "Leitura NFC ativa — encoste o cartão do jogador.");
+    if (purpose === "bind")
+      toast("Encoste a tag que será o cartão de " + (selected() ? selected().nome : "jogador selecionado") + ".");
+    else if (purpose === "select")
+      toast("Leitura NFC ativa — encoste o cartão do jogador.");
+    /* purpose "operation": a própria tela de aproximação já instrui */
   }).catch(function(err){
     scanning = false;
-    render();
-    if (err && err.name === "NotAllowedError")
-      toast("O Chrome não liberou o NFC. Confira se o NFC do celular está ligado e permita o acesso quando o Chrome pedir.");
-    else if (err && err.name === "AbortError") { /* leitura parada pelo usuário */ }
-    else
-      toast("Não foi possível ativar a leitura NFC aqui. Vincule pelo código nos Ajustes e selecione tocando no jogador.");
+    if (err && err.name === "AbortError"){ render(); return; }
+    var msg = (err && err.name === "NotAllowedError")
+      ? "O Chrome não liberou o NFC. Confira se o NFC do celular está ligado e permita o acesso quando o Chrome pedir."
+      : "Não foi possível ativar a leitura NFC aqui. Vincule pelo código nos Ajustes e selecione tocando no jogador.";
+    if (cardWait && purpose === "operation"){ cardWait.error = msg; render(); }
+    else { render(); toast(msg); }
   });
 }
 function stopScan(){
@@ -875,6 +937,469 @@ function writeTagFor(playerId){
   }).catch(function(){
     toast("Não consegui gravar a tag. Confira se ela é regravável e não está bloqueada, ou grave " + label + " pelo NFC Tools.");
   });
+}
+
+// ------------------------------------------------------------------ operação pelo cartão
+/* Fluxo de maquininha: escolhe-se a operação (e o valor) primeiro; quem
+   opera é identificado pelo cartão NFC na hora de confirmar. A seleção
+   manual continua como alternativa dentro da própria tela de espera.
+   cardWait é só estado de tela — nada disso entra na partida salva. */
+var cardWait = null;   // {kind, payload, stage, originId, manual, unknown, error, wasScanning}
+var opResult = null;   // {nome, cor, title, lines, saldo, saldoLabel}
+var cardTimer = null;
+
+function armCardTimer(){
+  clearTimeout(cardTimer);
+  cardTimer = setTimeout(function(){
+    if (cardWait && !cardWait.unknown){
+      cardWait.error = "Ainda não li o cartão. Confira se o NFC do celular está ligado e encoste a tag no verso do aparelho — ou selecione o jogador manualmente aqui embaixo.";
+      render();
+    }
+  }, 60000);
+}
+function startCardWait(kind, payload){
+  syncApostaValor();
+  cardWait = { kind:kind, payload:payload || {},
+               stage: kind === "transferir" ? "origem" : null,
+               originId:null, manual:false, unknown:null, error:"",
+               wasScanning:scanning, returnSheet:sheet };
+  sheet = null; showProf = false;
+  render();
+  startScan("operation");
+  armCardTimer();
+}
+function cancelCardWait(){
+  if (!cardWait) return;
+  var was = cardWait.wasScanning;
+  sheet = cardWait.returnSheet || null; /* volta à folha com o valor digitado */
+  cardWait = null;
+  clearTimeout(cardTimer);
+  if (was){ scanPurpose = "select"; render(); }
+  else stopScan(), render();
+}
+function finishCardWait(){
+  cardWait = null;
+  clearTimeout(cardTimer);
+  scanPurpose = "select"; /* leitura continua ativa: encostar seleciona */
+}
+function cardWaitInfo(cw){
+  var s = game.settings, p = cw.payload;
+  var sg = p.seguro ? SEGUROS.filter(function(x){ return x.key === p.seguro; })[0] : null;
+  switch(cw.kind){
+    case "receber": return { title:"Receber", amount:fmt(p.amount),
+      detail:"O valor entra no saldo de quem encostar o cartão." + (p.desc ? " · " + p.desc : "") };
+    case "pagar": return { title:"Pagar", amount:fmt(p.amount),
+      detail:"O valor sai do saldo de quem encostar o cartão." + (p.desc ? " · " + p.desc : "") };
+    case "transferir": return { title:"Transferir", amount:fmt(p.amount),
+      instruction: cw.stage === "destino"
+        ? "Agora aproxime o cartão de quem recebe"
+        : "Aproxime o cartão de quem paga",
+      detail: cw.stage === "destino"
+        ? "Retire o primeiro cartão e encoste o de quem vai receber."
+        : "Depois, a tela pede o cartão de quem recebe." + (p.desc ? " · " + p.desc : "") };
+    case "pagamento": return { title:"Dia do Pagamento", amount:"",
+      detail:"Entra o salário da profissão de quem encostar o cartão" +
+        (p.cobrarJuros ? ", menos " + fmt(s.jurosPromissoria) + " de juros por promissória aberta." : ", sem cobrar juros das promissórias.") };
+    case "venderAcao": return { title:"Vender ação", amount:fmt(p.amount),
+      detail:"Quem encostar o cartão vende a ação por esse valor." };
+    case "indenizacao": return { title:"Indenização", amount:fmt(p.amount),
+      detail:"Crédito do " + (sg ? sg.label.toLowerCase() : "seguro") + " para quem encostar o cartão. A apólice continua ativa." };
+    case "acao-comprar": return { title:"Comprar ação", amount:fmt(s.precoAcao),
+      detail:"Quem encostar o cartão compra a ação (máximo de 1 por jogador)." };
+    case "bolsa": {
+      var v = p.n <= 3 ? -s.bolsaBaixa : p.n <= 6 ? 0 : s.bolsaAlta;
+      return { title:"Jogar na Bolsa", amount: v ? fmt(Math.abs(v)) : "$ 0",
+        detail:"Roleta " + p.n + ": " + (v < 0 ? "quem encostar o cartão paga esse valor ao banco."
+          : v > 0 ? "quem encostar o cartão recebe esse valor do banco."
+          : "nada acontece — só confirma quem jogou.") };
+    }
+    case "emprestimo-pegar": return { title:"Pegar promissória", amount:"+ " + fmt(s.emprestimoValor),
+      detail:"Quem encostar o cartão recebe o empréstimo e fica devendo " + fmt(s.promissoriaPagamento) + " ao banco." };
+    case "emprestimo-quitar": return { title:"Quitar promissória", amount:fmt(s.promissoriaPagamento),
+      detail:"Quem encostar o cartão paga esse valor e baixa 1 nota." };
+    case "emprestimo-quitar-todas": return { title:"Quitar todas as promissórias", amount:"",
+      detail:"Quem encostar o cartão paga " + fmt(s.promissoriaPagamento) + " por nota aberta e zera a dívida." };
+    case "seguro-comprar": return { title: sg ? sg.label : "Seguro",
+      amount: sg ? fmt(s[sg.campo]) : "",
+      detail:"Quem encostar o cartão compra a apólice por esse valor." };
+    case "seguro-cancelar": return { title:"Cancelar " + (sg ? sg.label.toLowerCase() : "seguro"), amount:"",
+      detail:"A apólice de quem encostar o cartão é cancelada, sem reembolso." };
+    case "dia-guardar": return { title:"Dia de Sorte", amount:fmt(s.diaSortePremio),
+      detail:"Quem encostar o cartão guarda o prêmio do Dia de Sorte." };
+    case "dia-confirm": {
+      var acertou = p.numeros.indexOf(p.resultado) >= 0;
+      return { title:"Dia de Sorte", amount: acertou ? fmt(diaSorteLiquido()) : "$ 0",
+        detail:"Aposta nos números " + p.numeros.join(" e ") + ", saiu " + p.resultado + ": " +
+          (acertou ? "quem encostar o cartão recebe o prêmio líquido."
+                   : "quem encostar o cartão fica sem o prêmio.") };
+    }
+    case "prof": return { title:"Profissão", amount:"",
+      detail:"Aproxime o cartão de quem vai definir ou trocar de profissão." };
+    case "sorteio-girador": return { title:"Apostando na Roleta", amount:"",
+      instruction:"Aproxime o cartão de quem vai girar",
+      detail:"Quem gira não aposta nesta rodada." };
+    case "sorteio-apostador": return { title:"Apostando na Roleta", amount:"",
+      instruction:"Aproxime o cartão de quem aposta",
+      detail:"A aposta registrada em seguida vale para esse jogador." };
+    case "dia-jogador": return { title:"Dia de Sorte", amount:"",
+      instruction:"Aproxime o cartão de quem parou no Dia de Sorte", detail:"" };
+  }
+  return { title:"Operação", amount:"", detail:"" };
+}
+function executeCardOp(cw, player){
+  var s = game.settings, p = cw.payload;
+  var nome = player.nome, cor = player.cor;
+  function err(msg){ return { error:msg }; }
+  function done(title, lines, saldo, saldoLabel){
+    return { result:{ nome:nome, cor:cor, title:title, lines:lines,
+                      saldo:saldo, saldoLabel:saldoLabel || "Novo saldo" } };
+  }
+  function apply(fn){
+    mutate(function(core){
+      var t = core.players.filter(function(x){ return x.id === player.id; })[0];
+      core.selectedId = player.id;
+      fn(t, core);
+    });
+  }
+  var sg = p.seguro ? SEGUROS.filter(function(x){ return x.key === p.seguro; })[0] : null;
+
+  switch(cw.kind){
+    case "receber": {
+      var novoR = player.saldo + p.amount;
+      apply(function(t,core){ t.saldo += p.amount;
+        pushTx(core, t, "receber", p.desc || "Recebimento", p.amount); });
+      return done("Recebimento confirmado",
+        [nome + " recebeu " + fmt(p.amount) + (p.desc ? " · " + p.desc : "")], novoR);
+    }
+    case "pagar": {
+      var novoP = player.saldo - p.amount;
+      apply(function(t,core){ t.saldo -= p.amount;
+        pushTx(core, t, "pagar", p.desc || "Pagamento", -p.amount); });
+      return done("Pagamento confirmado",
+        [nome + " pagou " + fmt(p.amount) + (p.desc ? " · " + p.desc : "") +
+         (novoP < 0 ? ". Saldo negativo — uma promissória no Banco resolve." : "")], novoP);
+    }
+    case "transferir": {
+      var origem = playerById(cw.originId);
+      if (!origem) return err("Não identifiquei quem paga. Cancele e comece a transferência de novo.");
+      var novoOrigem = origem.saldo - p.amount, novoDestino = player.saldo + p.amount;
+      mutate(function(core){
+        var de = core.players.filter(function(x){ return x.id === origem.id; })[0];
+        var para = core.players.filter(function(x){ return x.id === player.id; })[0];
+        core.selectedId = origem.id;
+        de.saldo -= p.amount; para.saldo += p.amount;
+        pushTx(core, de, "transferir", p.desc || ("Transferência para " + para.nome), -p.amount, para.nome);
+        pushTx(core, para, "transferir", p.desc || ("Transferência de " + de.nome), p.amount, de.nome);
+      });
+      return { result:{ nome:origem.nome, cor:origem.cor, title:"Transferência confirmada",
+        lines:[origem.nome + " transferiu " + fmt(p.amount) + " para " + nome + (p.desc ? " · " + p.desc : ""),
+               nome + " ficou com " + fmt(novoDestino)],
+        saldo:novoOrigem, saldoLabel:"Saldo de " + origem.nome } };
+    }
+    case "pagamento": {
+      var juros = p.cobrarJuros ? player.promissorias * s.jurosPromissoria : 0;
+      var novoD = player.saldo + player.salario - juros;
+      apply(function(t,core){
+        t.saldo += t.salario;
+        pushTx(core, t, "salario", "Dia do Pagamento (salário)", t.salario);
+        var j = p.cobrarJuros ? t.promissorias * core.settings.jurosPromissoria : 0;
+        if (j > 0){ t.saldo -= j;
+          pushTx(core, t, "juros", "Juros das promissórias (" + t.promissorias + ")", -j); }
+      });
+      return done("Dia do Pagamento confirmado",
+        [nome + " recebeu o salário de " + fmt(player.salario) +
+         (juros ? " e pagou " + fmt(juros) + " de juros das promissórias" : "")], novoD);
+    }
+    case "venderAcao": {
+      if (!player.temAcao)
+        return err(nome + " não tem ação para vender. Aproxime outro cartão ou cancele.");
+      var novoV = player.saldo + p.amount;
+      apply(function(t,core){ t.temAcao = false; t.saldo += p.amount;
+        pushTx(core, t, "acao-venda", p.desc || "Venda da ação", p.amount); });
+      return done("Venda da ação confirmada",
+        [nome + " vendeu a ação por " + fmt(p.amount)], novoV);
+    }
+    case "indenizacao": {
+      if (!sg || !player[sg.flag])
+        return err(nome + " não tem o " + (sg ? sg.label.toLowerCase() : "seguro") +
+          " ativo. Aproxime outro cartão ou cancele.");
+      var novoI = player.saldo + p.amount;
+      apply(function(t,core){ t.saldo += p.amount;
+        pushTx(core, t, "indenizacao",
+          p.desc || ("Indenização do " + sg.label.toLowerCase()), p.amount); });
+      return done("Indenização creditada",
+        [nome + " recebeu " + fmt(p.amount) + " do " + sg.label.toLowerCase()], novoI);
+    }
+    case "acao-comprar": {
+      if (player.temAcao)
+        return err(nome + " já tem a ação (máximo de 1). Aproxime outro cartão ou cancele.");
+      var novoA = player.saldo - s.precoAcao;
+      apply(function(t,core){ t.temAcao = true; t.saldo -= core.settings.precoAcao;
+        pushTx(core, t, "acao-compra", "Compra da ação", -core.settings.precoAcao); });
+      return done("Ação comprada",
+        [nome + " comprou a ação por " + fmt(s.precoAcao)], novoA);
+    }
+    case "bolsa": {
+      if (!player.temAcao)
+        return err(nome + " precisa comprar a ação antes de jogar na bolsa. Aproxime outro cartão ou cancele.");
+      var valorB = p.n <= 3 ? -s.bolsaBaixa : p.n <= 6 ? 0 : s.bolsaAlta;
+      var novoB = player.saldo + valorB;
+      roleta = null;
+      apply(function(t,core){ t.saldo += valorB;
+        pushTx(core, t, "bolsa",
+          "Jogar na Bolsa (roleta " + p.n + ")" +
+            (valorB < 0 ? " — pagou ao banco" : valorB > 0 ? " — recebeu do banco" : " — nada aconteceu"),
+          valorB); });
+      return done("Jogar na Bolsa confirmado",
+        ["Roleta " + p.n + ": " + (valorB === 0 ? "nada aconteceu para " + nome
+          : nome + (valorB > 0 ? " recebeu " : " pagou ") + fmt(Math.abs(valorB)))], novoB);
+    }
+    case "emprestimo-pegar": {
+      var novoE = player.saldo + s.emprestimoValor;
+      var notasE = player.promissorias + 1;
+      apply(function(t,core){ t.promissorias += 1; t.saldo += core.settings.emprestimoValor;
+        pushTx(core, t, "emprestimo", "Empréstimo (nota promissória)", core.settings.emprestimoValor); });
+      return done("Promissória registrada",
+        [nome + " pegou " + fmt(s.emprestimoValor) + " emprestado e agora deve " +
+         fmt(notasE * s.promissoriaPagamento) + " ao banco (" + notasE +
+         (notasE > 1 ? " notas" : " nota") + ")"], novoE);
+    }
+    case "emprestimo-quitar": {
+      if (!player.promissorias)
+        return err(nome + " não tem promissória para quitar. Aproxime outro cartão ou cancele.");
+      var novoQ = player.saldo - s.promissoriaPagamento;
+      var restamQ = player.promissorias - 1;
+      apply(function(t,core){ t.promissorias -= 1; t.saldo -= core.settings.promissoriaPagamento;
+        pushTx(core, t, "promissoria-quitacao", "Quitação de promissória", -core.settings.promissoriaPagamento); });
+      return done("Promissória quitada",
+        [nome + " quitou 1 nota por " + fmt(s.promissoriaPagamento) +
+         (restamQ ? " e ainda deve " + fmt(restamQ * s.promissoriaPagamento)
+                  : " e zerou a dívida com o banco")], novoQ);
+    }
+    case "emprestimo-quitar-todas": {
+      if (!player.promissorias)
+        return err(nome + " não tem promissória para quitar. Aproxime outro cartão ou cancele.");
+      var qtd = player.promissorias, totalQ = qtd * s.promissoriaPagamento;
+      var novoT = player.saldo - totalQ;
+      apply(function(t,core){
+        t.saldo -= t.promissorias * core.settings.promissoriaPagamento;
+        pushTx(core, t, "promissoria-quitacao",
+          "Quitação de todas as promissórias (" + t.promissorias + ")",
+          -t.promissorias * core.settings.promissoriaPagamento);
+        t.promissorias = 0;
+      });
+      return done("Promissórias quitadas",
+        [nome + " quitou " + qtd + (qtd > 1 ? " notas" : " nota") + " por " + fmt(totalQ) +
+         " e zerou a dívida com o banco"], novoT);
+    }
+    case "seguro-comprar": {
+      if (!sg) return err("Seguro não identificado. Cancele e tente de novo.");
+      if (player[sg.flag])
+        return err(nome + " já tem o " + sg.label.toLowerCase() +
+          " ativo. Aproxime outro cartão ou cancele.");
+      var novoS = player.saldo - s[sg.campo];
+      apply(function(t,core){ t[sg.flag] = true; t.saldo -= core.settings[sg.campo];
+        pushTx(core, t, "seguro-compra", "Compra do " + sg.label.toLowerCase(), -core.settings[sg.campo]); });
+      return done("Seguro contratado",
+        [nome + " comprou o " + sg.label.toLowerCase() + " por " + fmt(s[sg.campo])], novoS);
+    }
+    case "seguro-cancelar": {
+      if (!sg) return err("Seguro não identificado. Cancele e tente de novo.");
+      if (!player[sg.flag])
+        return err(nome + " não tem o " + sg.label.toLowerCase() +
+          " ativo para cancelar. Aproxime outro cartão ou cancele.");
+      apply(function(t,core){ t[sg.flag] = false;
+        pushTx(core, t, "seguro-cancelamento", "Cancelamento do " + sg.label.toLowerCase(), 0); });
+      return done("Seguro cancelado",
+        [sg.label + " de " + nome + " cancelado, sem reembolso"], player.saldo);
+    }
+    case "dia-guardar": {
+      var novoG = player.saldo + s.diaSortePremio;
+      diaSorte = freshDiaSorte(); diaSorte.jogadorId = player.id;
+      diaSorte.resolvido = { titulo:nome + " guardou o prêmio do Dia de Sorte",
+        linhas:["Recebeu " + fmt(s.diaSortePremio) + " do banco · novo saldo " + fmt(novoG)] };
+      apply(function(t,core){ t.saldo += core.settings.diaSortePremio;
+        pushTx(core, t, "dia-de-sorte", "Dia de Sorte — guardou o prêmio", core.settings.diaSortePremio); });
+      return done("Dia de Sorte confirmado",
+        [nome + " guardou " + fmt(s.diaSortePremio) + " do Dia de Sorte"], novoG);
+    }
+    case "dia-confirm": {
+      var acertouD = p.numeros.indexOf(p.resultado) >= 0;
+      var totalAposta = diaSorteTotalAposta();
+      var liquido = acertouD ? diaSorteLiquido() : 0;
+      var novoDia = player.saldo + liquido;
+      diaSorte = freshDiaSorte(); diaSorte.jogadorId = player.id;
+      diaSorte.resolvido = {
+        titulo: acertouD
+          ? "Saiu o " + p.resultado + " — " + nome + " acertou no Dia de Sorte!"
+          : "Saiu o " + p.resultado + " — " + nome + " não acertou no Dia de Sorte.",
+        linhas:[ acertouD
+          ? "Prêmio " + fmt(s.diaSortePremioMaximo) + " − devolução da aposta " + fmt(totalAposta) +
+            " = " + fmt(liquido) + " creditados · novo saldo " + fmt(novoDia)
+          : "Apostou nos números " + p.numeros.join(" e ") + " e ficou sem os " + fmt(totalAposta) +
+            " · saldo continua " + fmt(player.saldo) ] };
+      apply(function(t,core){ t.saldo += liquido;
+        pushTx(core, t, "dia-de-sorte",
+          acertouD
+            ? "Dia de Sorte — apostou nos números " + p.numeros.join(" e ") + ", saiu " + p.resultado +
+              ": prêmio " + fmt(core.settings.diaSortePremioMaximo) +
+              " − devolução da aposta " + fmt(totalAposta)
+            : "Dia de Sorte — apostou nos números " + p.numeros.join(" e ") + ", saiu " + p.resultado +
+              ": ficou sem os " + fmt(totalAposta),
+          liquido); });
+      return done(acertouD ? "Dia de Sorte: acertou!" : "Dia de Sorte confirmado",
+        [acertouD
+          ? nome + " ganhou " + fmt(liquido) + " líquidos (prêmio " + fmt(s.diaSortePremioMaximo) +
+            " − devolução da aposta " + fmt(totalAposta) + ")"
+          : "Saiu o " + p.resultado + " e " + nome + " ficou sem os " + fmt(totalAposta)], novoDia);
+    }
+    case "prof":
+      selectPlayer(player.id);
+      showProf = true;
+      return { identified:true };
+    case "sorteio-girador":
+      sorteio.giradorId = player.id;
+      sorteio.apostas = sorteio.apostas.filter(function(a){ return a.playerId !== player.id; });
+      sorteio.error = "";
+      ensureSorteioState();
+      return { identified:true, toast:nome + " vai girar a roleta — os adversários apostam." };
+    case "sorteio-apostador":
+      if (player.id === sorteio.giradorId)
+        return err(nome + " vai girar a roleta e não aposta nesta rodada. Aproxime o cartão de um adversário.");
+      sorteio.draftPlayerId = player.id;
+      sorteio.error = "";
+      return { identified:true, toast:"Aposta de " + nome + ": escolha o número e o valor." };
+    case "dia-jogador":
+      diaSorte.jogadorId = player.id;
+      diaSorte.error = "";
+      return { identified:true, toast:"Dia de Sorte de " + nome + "." };
+  }
+  return err("Operação não reconhecida. Cancele e tente de novo.");
+}
+function identifyForOperation(player, tagId){
+  if (!cardWait || !player) return;
+  var cw = cardWait;
+  if (cw.kind === "transferir" && cw.stage === "origem"){
+    cw.originId = player.id;
+    cw.stage = "destino";
+    cw.manual = false; cw.unknown = null; cw.error = "";
+    if (tagId) ignoreTag = { tagId:tagId, until:Date.now() + 2500 };
+    render(); armCardTimer();
+    return;
+  }
+  if (cw.kind === "transferir" && cw.originId === player.id){
+    cw.error = "Esse é o cartão de quem paga. Aproxime o cartão de outra pessoa para receber.";
+    cw.unknown = null; cw.manual = false;
+    if (tagId) ignoreTag = { tagId:tagId, until:Date.now() + 2500 };
+    render();
+    return;
+  }
+  var outcome = executeCardOp(cw, player);
+  if (outcome.error){
+    cw.error = outcome.error;
+    cw.unknown = null; cw.manual = false;
+    if (tagId) ignoreTag = { tagId:tagId, until:Date.now() + 2500 };
+    render();
+    return;
+  }
+  if (tagId) ignoreTag = { tagId:tagId, until:Date.now() + 2000 };
+  finishCardWait();
+  if (outcome.result) opResult = outcome.result;
+  render();
+  if (outcome.toast) toast(outcome.toast);
+}
+function manualPlayersHtml(action, excludeId){
+  return '<div class="manual-list">'+game.players
+    .filter(function(p){ return p.id !== excludeId; })
+    .map(function(p){
+      return '<button type="button" class="manual-player" data-action="'+action+'" data-id="'+p.id+'" '+
+        'aria-label="Escolher '+esc(p.nome)+'">'+
+        '<span class="dot" style="background:'+corHex(p.cor)+'"></span>'+
+        '<span class="grow">'+esc(p.nome)+
+          '<span class="tiny dim" style="display:block;font-weight:600">'+esc(profLabel(p))+
+          ' · saldo '+fmt(p.saldo)+'</span></span>'+
+        (p.tagId ? '<span style="color:var(--gold)">'+icon("nfc",16)+'</span>' : "")+
+      '</button>';
+    }).join("")+'</div>';
+}
+function cardWaitHtml(){
+  var cw = cardWait, info = cardWaitInfo(cw);
+  var origem = cw.originId ? playerById(cw.originId) : null;
+  var head =
+    '<p class="small dim" style="font-weight:800">'+esc(info.title)+'</p>'+
+    '<div class="wait-orb"><span class="nfc-pulse">'+icon("nfc",44)+'</span></div>'+
+    '<h2 style="justify-content:center;font-size:1.45rem">'+
+      esc(info.instruction || "Aproxime o cartão do jogador")+'</h2>'+
+    (info.amount ? '<p class="wait-amount">'+esc(info.amount)+'</p>' : "")+
+    (cw.kind === "transferir" && cw.stage === "destino" && origem
+      ? '<p class="small" style="margin-top:.5rem;font-weight:700">De '+
+        '<span class="dot" style="background:'+corHex(origem.cor)+';width:.8rem;height:.8rem"></span> '+
+        esc(origem.nome)+' · saldo '+fmt(origem.saldo)+'</p>' : "")+
+    (info.detail ? '<p class="small dim" style="margin-top:.5rem">'+esc(info.detail)+'</p>' : "")+
+    (cw.kind === "transferir"
+      ? '<div class="stage-dots" aria-hidden="true"><span class="on"></span>'+
+        '<span class="'+(cw.stage === "destino" ? "on" : "")+'"></span></div>'+
+        '<p class="tiny dim" style="margin-top:.4rem">Etapa '+(cw.stage === "destino" ? "2 de 2 — quem recebe" : "1 de 2 — quem paga")+'</p>'
+      : "");
+
+  var body;
+  if (cw.unknown){
+    body =
+      '<div class="result-banner lose" style="text-align:left" role="alert">'+
+        '<p class="display" style="font-weight:800">Cartão não vinculado</p>'+
+        '<p class="small" style="margin-top:.3rem">Li '+
+          (cw.unknown.text ? 'o texto <strong>'+esc(cw.unknown.text)+'</strong>' : 'uma tag sem texto gravado')+
+          ', que ainda não é de nenhum jogador. A operação <strong>não</strong> foi executada. '+
+          'Vincular este cartão a quem, e continuar?</p></div>'+
+      manualPlayersHtml("card-unknown-bind",
+        cw.kind === "transferir" && cw.stage === "destino" ? cw.originId : null)+
+      '<button type="button" class="btn btn-plain btn-block" style="margin-top:.9rem" '+
+        'data-action="card-unknown-dismiss">Tentar outro cartão</button>';
+  } else {
+    body =
+      (!scanning && !cw.error
+        ? '<p class="small dim" style="margin-top:.8rem">Ativando a leitura NFC…</p>' : "")+
+      (cw.error
+        ? '<p class="alert" role="alert" style="margin-top:.9rem">'+esc(cw.error)+'</p>'+
+          '<button type="button" class="btn btn-gold btn-block" style="margin-top:.7rem" '+
+            'data-action="card-retry">'+icon("nfc",18)+' Tentar de novo</button>'
+        : "")+
+      (cw.manual
+        ? '<p class="small dim" style="margin-top:1rem;font-weight:700">Selecionar manualmente:</p>'+
+          manualPlayersHtml("card-manual-player",
+            cw.kind === "transferir" && cw.stage === "destino" ? cw.originId : null)
+        : "")+
+      '<button type="button" class="btn btn-plain btn-block" style="margin-top:.9rem" '+
+        'data-action="card-manual-toggle">'+
+        (cw.manual ? "Voltar ao cartão" : "Selecionar manualmente")+'</button>';
+  }
+  return '<div class="overlay" data-action="overlay-close"><div class="sheet card-wait" role="dialog" '+
+    'aria-modal="true" aria-label="'+esc(info.title)+': aproxime o cartão" data-stop>'+
+    head + body +
+    '<button type="button" class="btn btn-soft btn-block" style="margin-top:.6rem;color:var(--danger)" '+
+      'data-action="card-cancel">Cancelar operação</button>'+
+    '<p class="tiny dim" style="margin-top:.7rem">Depois da operação, a leitura continua ativa: '+
+      'encostar outro cartão seleciona o jogador na Mesa.</p>'+
+  '</div></div>';
+}
+function opResultHtml(){
+  var r = opResult;
+  return '<div class="overlay" data-action="overlay-close"><div class="sheet card-wait" role="dialog" '+
+    'aria-modal="true" aria-label="'+esc(r.title)+'" data-stop>'+
+    '<div class="result-check" style="background:'+corHex(r.cor)+'">'+icon("check",34)+'</div>'+
+    '<h2 style="justify-content:center;margin-top:.9rem">'+esc(r.title)+'</h2>'+
+    '<p class="small" style="margin-top:.4rem;font-weight:800">'+
+      '<span class="dot" style="background:'+corHex(r.cor)+';width:.85rem;height:.85rem"></span> '+esc(r.nome)+'</p>'+
+    r.lines.map(function(l){
+      return '<p class="small dim" style="margin-top:.35rem;font-weight:600">'+esc(l)+'</p>';
+    }).join("")+
+    '<p class="small dim" style="margin-top:1rem;font-weight:700">'+esc(r.saldoLabel)+'</p>'+
+    '<p class="wait-amount'+(r.saldo < 0 ? " neg" : "")+'" style="margin-top:0">'+fmt(r.saldo)+'</p>'+
+    '<div class="grid2" style="margin-top:1.1rem">'+
+      '<button type="button" class="btn btn-plain" data-action="result-undo" '+
+        (game.undoStack.length ? "" : "disabled")+'>'+icon("undo",17)+' Desfazer</button>'+
+      '<button type="button" class="btn btn-felt" data-action="result-close">Concluir</button>'+
+    '</div></div></div>';
 }
 
 // ------------------------------------------------------------------ download
@@ -924,14 +1449,22 @@ function helpHtml(){
     '</ol>'+
     '<h4>3. Jogar</h4>'+
     '<ul>'+
-      '<li>Na aba <strong>Mesa</strong>, toque em <strong>Ler tag</strong> e encoste o cartão: o jogador fica selecionado para receber, pagar, transferir e Dia do Pagamento.</li>'+
+      '<li>Como numa maquininha: escolha a operação e digite o valor primeiro — <strong>Receber</strong>, <strong>Pagar</strong>, '+
+        '<strong>Dia do Pagamento</strong> e as operações do <strong>Banco</strong> (ação, bolsa, promissória, seguro, Dia de Sorte). '+
+        'Ao confirmar, a tela pede <strong>“Aproxime o cartão do jogador”</strong>: encoste o cartão de quem opera e a operação é '+
+        'executada para ele, com confirmação de nome, valor e novo saldo. Na <strong>Transferir</strong>, aproxime primeiro o '+
+        'cartão de quem paga e depois o de quem recebe.</li>'+
+      '<li>Na aba <strong>Mesa</strong>, toque em <strong>Ler tag</strong> para deixar a leitura ativa: encostar um cartão, sem '+
+        'operação pendente, só seleciona o jogador. Se um cartão ainda não estiver vinculado, a tela oferece vincular ali mesmo, '+
+        'sem executar a operação.</li>'+
       '<li>Na aba <strong>Banco</strong>, a seção <strong>Sorteios</strong> resolve o <strong>Apostando na Roleta</strong> '+
         '(os adversários de quem gira apostam até '+fmt(DEFAULT_SETTINGS.limiteApostaRoleta)+' em um ou dois números; '+
         'quem acerta recebe '+fmtMult(DEFAULT_SETTINGS.multiplicadorAposta)+' do banco) e o <strong>Dia de Sorte</strong> '+
         '(guardar '+fmt(DEFAULT_SETTINGS.diaSortePremio)+' ou apostar em dois números pelo prêmio de '+
         fmt(DEFAULT_SETTINGS.diaSortePremioMaximo)+'). Dá para informar o número da roleta física ou sortear no app, '+
         'e os valores são editáveis nos Ajustes.</li>'+
-      '<li>Sem NFC por perto, tocar no jogador na lista faz o mesmo efeito — o jogo nunca trava.</li>'+
+      '<li>Sem NFC por perto, tocar no jogador na lista faz o mesmo efeito — e na tela de aproximação há sempre o atalho '+
+        '<strong>Selecionar manualmente</strong>. O jogo nunca trava.</li>'+
       '<li>Nos <strong>Ajustes</strong> dá para vincular todos pelo código de uma vez, vincular/desvincular um código específico e, no Chrome, gravar a tag pelo próprio app.</li>'+
       '<li>A partida fica <strong>salva neste navegador, neste aparelho</strong> (localStorage): recarregar a página não apaga nada, mas trocar de aparelho ou limpar os dados do Chrome começa outra partida.</li>'+
     '</ul>'+
@@ -1045,7 +1578,9 @@ function startGame(){
            selectedId:players[0].id, startedAt:Date.now(), undoStack:[] };
   tab = "mesa"; unknownTag = null; roleta = null; profDraft = null;
   saveGame(); render();
-  toast("Partida criada! Vincule os cartões nos Ajustes ou toque em Ler tag na Mesa.");
+  toast(nfcAvailable()
+    ? "Partida criada! Vincule os cartões nos Ajustes — nas operações, aproxime o cartão de quem opera."
+    : "Partida criada! Vincule os cartões nos Ajustes ou toque em Ler tag na Mesa.");
 }
 
 // ------------------------------------------------------------------ mesa
@@ -1072,7 +1607,7 @@ function mesaHtml(){
       '<div class="grow"><p class="display" style="font-weight:800">'+
         (scanning ? "Aguardando o cartão…" : nfcAvailable() ? "Encoste o cartão do jogador" : "Cartões NFC")+'</p>'+
         '<p class="small dim">'+esc(scanning
-          ? "Encoste a tag no verso do celular. A leitura continua ativa para os próximos cartões."
+          ? "Leitura ativa: encoste um cartão para selecionar o jogador. Nas operações, o cartão de quem opera é pedido na hora de confirmar."
           : nfcHint())+'</p></div>'+
       (scanning
         ? '<button type="button" class="btn btn-plain" data-action="nfc-stop">Parar</button>'
@@ -1133,10 +1668,14 @@ function mesaHtml(){
       '</div>'+
       '<div class="bank-badges">'+badgesHtml(sel)+'</div>'+
       '<button type="button" class="prof-btn" data-action="open-prof">'+icon("briefcase",19)+' '+
-        (sel.profissaoNome ? "Trocar profissão" : "Definir profissão")+'</button>'+
-      (!sel.profissaoNome
+        (nfcAvailable() ? "Profissão pelo cartão"
+          : sel.profissaoNome ? "Trocar profissão" : "Definir profissão")+'</button>'+
+      (nfcAvailable() || !sel.profissaoNome
         ? '<p class="tiny" style="text-align:center;margin-top:.5rem;color:rgba(255,255,255,.75);position:relative;z-index:1">'+
-          'Parou na casa de profissões? Defina aqui — o salário passa a ser o da profissão.</p>' : "")+
+          (nfcAvailable()
+            ? 'Parou na casa de profissões? Toque aqui e aproxime o cartão de quem vai definir a profissão.'
+            : 'Parou na casa de profissões? Defina aqui — o salário passa a ser o da profissão.')+'</p>'
+        : "")+
     '</section>';
 
   var quick =
@@ -1158,10 +1697,16 @@ function mesaHtml(){
     : "";
 
   return '<div class="page-head"><h2>'+icon("wallet",22)+' Mesa</h2>'+
-    '<p>Encoste o cartão ou toque no jogador, depois opere no cartão dele.</p></div>'+
+    '<p>'+(nfcAvailable()
+      ? 'Escolha a operação, digite o valor e aproxime o cartão de quem opera — sem selecionar antes.'
+      : 'Toque no jogador para selecionar, depois opere no cartão dele. Com NFC no Chrome, a seleção é pelo cartão na hora da operação.')+'</p></div>'+
     nfcBar + unknown +
     '<section aria-label="Jogadores"><h3 class="section-title" style="margin-top:1.25rem">'+
-      icon("users",19)+' Jogadores</h3><div class="players-grid">'+tiles+'</div></section>'+
+      icon("users",19)+' Jogadores</h3>'+
+      (nfcAvailable()
+        ? '<p class="tiny dim" style="margin-top:.3rem">Tocar num jogador seleciona manualmente, para conferir saldo e bens.</p>'
+        : "")+
+      '<div class="players-grid">'+tiles+'</div></section>'+
     bankCard + quick + lastHtml;
 }
 
@@ -1263,8 +1808,16 @@ function sorteiosHtml(){
       'Quem gira não aposta na própria vez (só no Dia de Sorte), e é proibido pegar empréstimo para apostar.</p>'+
     '<p class="label" style="margin-top:.9rem">Quem vai girar a roleta (não aposta)</p>'+
     '<div class="chips" style="margin-top:0" aria-label="Quem vai girar a roleta">'+giradorChips+'</div>'+
+    (nfcAvailable()
+      ? '<button type="button" class="btn btn-soft btn-block" style="margin-top:.6rem" '+
+        'data-action="card-identify" data-kind="sorteio-girador">'+icon("nfc",17)+
+        ' Identificar quem gira pelo cartão</button>' : "")+
     '<p class="label" style="margin-top:.9rem">Quem aposta</p>'+
     '<div class="chips" style="margin-top:0" aria-label="Quem aposta">'+apostadorChips+'</div>'+
+    (nfcAvailable()
+      ? '<button type="button" class="btn btn-soft btn-block" style="margin-top:.6rem" '+
+        'data-action="card-identify" data-kind="sorteio-apostador">'+icon("nfc",17)+
+        ' Identificar quem aposta pelo cartão</button>' : "")+
     '<p class="label" style="margin-top:.9rem">Número da aposta'+
       (apostador ? ' de '+esc(apostador.nome) : "")+'</p>'+
     numeroGridHtml("sorteio-numero", sorteio.draftNumero ? [sorteio.draftNumero] : [], "Número da aposta", false)+
@@ -1328,9 +1881,16 @@ function sorteiosHtml(){
       '. Se errar, fica sem os '+fmt(diaSorteTotalAposta())+'.</p>'+
     '<p class="label" style="margin-top:.9rem">Quem parou no Dia de Sorte</p>'+
     '<div class="chips" style="margin-top:0" aria-label="Quem parou no Dia de Sorte">'+diaChips+'</div>'+
+    (nfcAvailable()
+      ? '<button type="button" class="btn btn-soft btn-block" style="margin-top:.6rem" '+
+        'data-action="card-identify" data-kind="dia-jogador">'+icon("nfc",17)+
+        ' Identificar pelo cartão</button>'+
+        '<p class="tiny dim" style="margin-top:.4rem">Ao guardar ou confirmar a aposta, o cartão é pedido de novo e é ele que vale.</p>'
+      : "")+
     '<button type="button" class="btn btn-positive btn-block" style="margin-top:.9rem;padding:1rem" '+
       'data-action="dia-guardar" '+(diaSorte.girando ? "disabled" : "")+'>'+
-      icon("coins",19)+' Guardar '+fmt(s.diaSortePremio)+(diaJogador ? ' para '+esc(diaJogador.nome) : "")+'</button>'+
+      icon("coins",19)+' Guardar '+fmt(s.diaSortePremio)+
+      (nfcAvailable() ? ' pelo cartão' : diaJogador ? ' para '+esc(diaJogador.nome) : "")+'</button>'+
     '<p class="label" style="margin-top:1.1rem">Ou apostar: escolha dois números ('+
       fmt(s.diaSorteApostaNumero)+' em cada um)</p>'+
     numeroGridHtml("dia-numero", diaSorte.numeros, "Número da aposta do Dia de Sorte", diaSorte.girando)+
@@ -1371,14 +1931,15 @@ function playerChipsHtml(){
 function bancoHtml(){
   var s = game.settings, sel = selected();
   var bolsaResult = "";
-  if (sel.temAcao && roleta !== null){
+  if ((sel.temAcao || nfcAvailable()) && roleta !== null){
     var txt, valor;
-    if (roleta <= 3){ valor = -s.bolsaBaixa; txt = "Roleta "+roleta+": "+sel.nome+" paga "+fmt(s.bolsaBaixa)+" ao banco."; }
+    var quem = nfcAvailable() ? "quem encostar o cartão" : sel.nome;
+    if (roleta <= 3){ valor = -s.bolsaBaixa; txt = "Roleta "+roleta+": "+quem+" paga "+fmt(s.bolsaBaixa)+" ao banco."; }
     else if (roleta <= 6){ valor = 0; txt = "Roleta "+roleta+": nada acontece."; }
-    else { valor = s.bolsaAlta; txt = "Roleta "+roleta+": "+sel.nome+" recebe "+fmt(s.bolsaAlta)+" do banco."; }
+    else { valor = s.bolsaAlta; txt = "Roleta "+roleta+": "+quem+" recebe "+fmt(s.bolsaAlta)+" do banco."; }
     bolsaResult = '<div style="margin-top:.9rem"><p style="text-align:center;font-weight:700">'+esc(txt)+'</p>'+
       '<button type="button" class="btn btn-gold btn-block" style="margin-top:.6rem" data-action="bolsa-confirm">'+
-      'Confirmar resultado da bolsa</button></div>';
+      (nfcAvailable() ? 'Confirmar com o cartão' : 'Confirmar resultado da bolsa')+'</button></div>';
   }
   var comAcao = game.players.filter(function(p){ return p.temAcao; })
     .map(function(p){ return p.nome; }).join(", ") || "ninguém ainda";
@@ -1398,29 +1959,49 @@ function bancoHtml(){
       '<div class="grow"><p class="display" style="font-weight:800">'+sg.label+' · '+fmt(preco)+'</p>'+
       '<p class="tiny dim">'+sg.nota+'</p></div>'+
       (ativo ? '<span style="color:var(--positive)">'+icon("check",22)+'</span>' : "")+
-    '</div><div class="grid2" style="margin-top:.8rem">'+
-      (ativo
-        ? '<button type="button" class="btn btn-accent" data-action="open-sheet" data-kind="indenizacao" data-seguro="'+sg.key+'">Registrar indenização</button>'+
+    '</div>'+
+    (nfcAvailable()
+      ? '<div class="grid2" style="margin-top:.8rem">'+
+          '<button type="button" class="btn btn-accent" style="grid-column:1/-1" data-action="seguro-comprar" data-seguro="'+sg.key+'" '+
+            'aria-label="Comprar '+sg.label.toLowerCase()+' pelo cartão">Comprar pelo cartão · '+fmt(preco)+'</button>'+
+          '<button type="button" class="btn btn-plain" data-action="open-sheet" data-kind="indenizacao" data-seguro="'+sg.key+'">Indenização</button>'+
           '<button type="button" class="btn btn-plain" data-action="seguro-cancelar" data-seguro="'+sg.key+'" '+
-            'aria-label="Cancelar '+sg.label.toLowerCase()+' de '+esc(sel.nome)+'">Cancelar apólice</button>'
-        : '<button type="button" class="btn btn-accent" style="grid-column:1/-1" data-action="seguro-comprar" data-seguro="'+sg.key+'" '+
-            'aria-label="Comprar '+sg.label.toLowerCase()+' para '+esc(sel.nome)+'">Comprar por '+fmt(preco)+'</button>')+
-    '</div></div>';
+            'aria-label="Cancelar '+sg.label.toLowerCase()+' pelo cartão">Cancelar apólice</button>'+
+        '</div>'
+      : '<div class="grid2" style="margin-top:.8rem">'+
+        (ativo
+          ? '<button type="button" class="btn btn-accent" data-action="open-sheet" data-kind="indenizacao" data-seguro="'+sg.key+'">Registrar indenização</button>'+
+            '<button type="button" class="btn btn-plain" data-action="seguro-cancelar" data-seguro="'+sg.key+'" '+
+              'aria-label="Cancelar '+sg.label.toLowerCase()+' de '+esc(sel.nome)+'">Cancelar apólice</button>'
+          : '<button type="button" class="btn btn-accent" style="grid-column:1/-1" data-action="seguro-comprar" data-seguro="'+sg.key+'" '+
+              'aria-label="Comprar '+sg.label.toLowerCase()+' para '+esc(sel.nome)+'">Comprar por '+fmt(preco)+'</button>')+
+        '</div>')+
+    '</div>';
   }).join("");
 
   return '<div class="page-head"><h2>'+icon("bank",22)+' Banco</h2>'+
-    '<p>Sorteios, ações, promissórias e seguros. Operando para <strong>'+esc(sel.nome)+'</strong> · saldo '+fmt(sel.saldo)+'.</p></div>'+
+    '<p>'+(nfcAvailable()
+      ? 'Sorteios, ações, promissórias e seguros: toque na operação e aproxime o cartão de quem opera. '+
+        'Selecionado para conferência: <strong>'+esc(sel.nome)+'</strong> · saldo '+fmt(sel.saldo)+'.'
+      : 'Sorteios, ações, promissórias e seguros. Operando para <strong>'+esc(sel.nome)+'</strong> · saldo '+fmt(sel.saldo)+'.')+'</p></div>'+
     playerChipsHtml()+
+    (nfcAvailable()
+      ? '<p class="tiny dim" style="margin-top:.5rem">Os nomes acima só selecionam para conferir — nas operações, quem vale é o cartão aproximado (ou a seleção manual na tela de aproximação).</p>'
+      : "")+
     sorteiosHtml()+
 
     '<section class="card" style="margin-top:1.25rem" aria-label="Ações">'+
       '<h3 class="section-title"><span style="color:var(--positive)">'+icon("trend",20)+'</span> Ações</h3>'+
       '<p class="small dim" style="margin-top:.3rem">Cada jogador pode ter no máximo 1 ação. '+
-        (sel.temAcao ? esc(sel.nome)+' já tem a ação.' : esc(sel.nome)+' ainda não tem ação.')+'</p>'+
+        (nfcAvailable()
+          ? 'Comprar e vender pedem o cartão de quem opera.'
+          : sel.temAcao ? esc(sel.nome)+' já tem a ação.' : esc(sel.nome)+' ainda não tem ação.')+'</p>'+
       '<div class="grid2" style="margin-top:.9rem">'+
-        '<button type="button" class="btn btn-positive" data-action="acao-comprar" '+(sel.temAcao?"disabled":"")+'>'+
+        '<button type="button" class="btn btn-positive" data-action="acao-comprar" '+
+          (sel.temAcao && !nfcAvailable() ? "disabled" : "")+'>'+
           'Comprar · '+fmt(s.precoAcao)+'</button>'+
-        '<button type="button" class="btn btn-plain" data-action="open-sheet" data-kind="venderAcao" '+(sel.temAcao?"":"disabled")+'>'+
+        '<button type="button" class="btn btn-plain" data-action="open-sheet" data-kind="venderAcao" '+
+          (!sel.temAcao && !nfcAvailable() ? "disabled" : "")+'>'+
           'Vender ação</button>'+
       '</div>'+
       '<div style="margin-top:1.25rem;border-top:1px solid var(--border);padding-top:1rem">'+
@@ -1429,7 +2010,7 @@ function bancoHtml(){
         '<p class="small dim" style="margin-top:.3rem">Para quem tem ação, conforme o número da roleta: '+
           '<strong>1–3</strong> paga '+fmt(s.bolsaBaixa)+' ao banco · <strong>4–6</strong> nada · '+
           '<strong>7–10</strong> recebe '+fmt(s.bolsaAlta)+'. A ação continua com o jogador.</p>'+
-        (sel.temAcao
+        (sel.temAcao || nfcAvailable()
           ? '<div class="roleta" aria-label="Número da roleta">'+[1,2,3,4,5,6,7,8,9,10].map(function(n){
               return '<button type="button" aria-label="Roleta '+n+'" aria-pressed="'+(roleta===n)+'" '+
                 'data-action="roleta" data-n="'+n+'">'+n+'</button>';
@@ -1453,11 +2034,14 @@ function bancoHtml(){
       '</div>'+
       '<div class="grid2" style="margin-top:.8rem">'+
         '<button type="button" class="btn btn-gold" data-action="emprestimo-pegar">Pegar + '+fmt(s.emprestimoValor)+'</button>'+
-        '<button type="button" class="btn btn-plain" data-action="emprestimo-quitar" '+(sel.promissorias?"":"disabled")+'>'+
+        '<button type="button" class="btn btn-plain" data-action="emprestimo-quitar" '+
+          (sel.promissorias || nfcAvailable() ? "" : "disabled")+'>'+
           'Quitar 1 · '+fmt(s.promissoriaPagamento)+'</button>'+
-        (sel.promissorias>1
+        (sel.promissorias>1 || nfcAvailable()
           ? '<button type="button" class="btn btn-plain" style="grid-column:1/-1" data-action="emprestimo-quitar-todas">'+
-            'Quitar todas ('+sel.promissorias+') · '+fmt(sel.promissorias*s.promissoriaPagamento)+'</button>' : "")+
+            (nfcAvailable()
+              ? 'Quitar todas pelo cartão · '+fmt(s.promissoriaPagamento)+' por nota'
+              : 'Quitar todas ('+sel.promissorias+') · '+fmt(sel.promissorias*s.promissoriaPagamento))+'</button>' : "")+
       '</div>'+
       '<div class="small dim" style="margin-top:.9rem;display:grid;gap:.25rem">'+
         (devedores.length
@@ -1563,8 +2147,8 @@ function ajustesHtml(){
     '<section class="card" style="margin-top:1rem" aria-label="Tags NFC">'+
       '<h3 class="section-title"><span style="color:var(--gold)">'+icon("nfc",20)+'</span> Cartões NFC</h3>'+
       '<p class="small dim" style="margin-top:.3rem">'+esc(nfcAvailable()
-        ? "Grave em cada tag o texto JOGADOR-1, JOGADOR-2… (na ordem da lista) pelo NFC Tools ou pelo botão Gravar de cada jogador — sem bloquear a tag. Depois vincule pelo código ou lendo a tag."
-        : "Neste navegador a leitura NFC não está liberada — ela só funciona no Chrome do Android, em HTTPS (GitHub Pages). Vincule cada tag pelo código gravado nela (JOGADOR-1, JOGADOR-2…); quando abrir no Chrome, encostar o cartão já seleciona o jogador.")+'</p>'+
+        ? "Grave em cada tag o texto JOGADOR-1, JOGADOR-2… (na ordem da lista) pelo NFC Tools ou pelo botão Gravar de cada jogador — sem bloquear a tag. Depois vincule pelo código ou lendo a tag. Nas operações, quem opera é o cartão aproximado na hora de confirmar."
+        : "Neste navegador a leitura NFC não está liberada — ela só funciona no Chrome do Android, em HTTPS (GitHub Pages). Vincule cada tag pelo código gravado nela (JOGADOR-1, JOGADOR-2…); quando abrir no Chrome, as operações passam a pedir o cartão de quem opera.")+'</p>'+
       '<button type="button" class="btn btn-gold btn-block" style="margin-top:.9rem" data-action="bind-all">'+
         'Vincular todos pelo código (JOGADOR-1, 2, 3…)</button>'+
       '<ul class="stack" style="padding:0;margin:.9rem 0 0">'+tagRows+'</ul>'+
@@ -1746,7 +2330,17 @@ function sheetHtml(){
   }
   var body = "";
 
-  if (sheet.kind === "pagamento"){
+  if (sheet.kind === "pagamento" && nfcAvailable()){
+    body =
+      '<div class="stack">'+
+        '<div class="inset"><p style="font-weight:700">Salário da profissão de quem encostar o cartão</p>'+
+          '<p class="tiny dim" style="margin-top:.2rem">O valor exato aparece na confirmação, depois da leitura do cartão.</p></div>'+
+        '<label class="check-row"><span>Cobrar juros das promissórias'+
+            '<span class="tiny dim" style="display:block">'+fmt(s.jurosPromissoria)+' por nota aberta, se houver</span></span>'+
+            '<input type="checkbox" data-sheet-juros '+(sheet.cobrarJuros?"checked":"")+
+            ' aria-label="Cobrar juros das promissórias"></label>'+
+      '</div>';
+  } else if (sheet.kind === "pagamento"){
     var juros = sel.promissorias * s.jurosPromissoria;
     body =
       '<div class="stack">'+
@@ -1771,7 +2365,10 @@ function sheetHtml(){
       '<div class="quick-amounts" aria-label="Valores rápidos">'+quickVals.map(function(v){
         return '<button type="button" aria-pressed="'+(amountNum===v)+'" data-action="sheet-quick" data-v="'+v+'">'+fmt(v)+'</button>';
       }).join("")+'</div>'+
-      (sheet.kind === "transferir"
+      (sheet.kind === "transferir" && nfcAvailable()
+        ? '<p class="inset small dim" style="margin-top:1rem;font-weight:700">'+icon("nfc",15)+
+          ' Ao confirmar: aproxime primeiro o cartão de quem paga, depois o de quem recebe.</p>'
+        : sheet.kind === "transferir"
         ? '<p class="small" style="font-weight:700;margin-top:1rem">Para quem?</p>'+
           '<div class="chips" style="margin-top:.5rem">'+game.players
             .filter(function(p){ return p.id !== sel.id; }).map(function(p){
@@ -1794,7 +2391,10 @@ function sheetHtml(){
       '</div>';
   }
 
-  var confirmLabel = {
+  var confirmLabel = nfcAvailable()
+    ? (sheet.kind === "transferir" ? "Confirmar e aproximar os cartões"
+                                    : "Confirmar e aproximar o cartão")
+    : {
     receber:"Confirmar recebimento", pagar:"Confirmar pagamento",
     transferir:"Confirmar transferência", pagamento:"Confirmar Dia do Pagamento",
     venderAcao:"Confirmar venda", indenizacao:"Creditar indenização"
@@ -1807,9 +2407,14 @@ function sheetHtml(){
     'aria-label="'+esc(title)+'" data-stop>'+
     '<div class="row" style="justify-content:space-between"><h2>'+esc(title)+'</h2>'+
       '<button type="button" class="icon-btn" style="color:var(--dim)" data-action="close-sheet" aria-label="Fechar">'+icon("x",22)+'</button></div>'+
-    '<p class="small dim" style="margin-top:.3rem">'+esc(sel.nome)+' · saldo atual <strong style="color:var(--text)">'+fmt(sel.saldo)+'</strong>'+
-      (sheet.kind==="venderAcao" ? ' · valor padrão do acerto: '+fmt(s.valorAcaoFinal)+', ajuste se vender por outro preço' : "")+
-      (sheet.kind==="indenizacao" ? ' · a apólice continua ativa' : "")+'</p>'+
+    '<p class="small dim" style="margin-top:.3rem">'+
+      (nfcAvailable()
+        ? (sheet.kind==="transferir"
+            ? 'Digite o valor: quem paga e quem recebe são identificados pelos cartões, nessa ordem.'
+            : 'Digite o valor: quem opera é identificado pelo cartão ao confirmar, sem selecionar antes.')
+        : esc(sel.nome)+' · saldo atual <strong style="color:var(--text)">'+fmt(sel.saldo)+'</strong>')+
+      (sheet.kind==="venderAcao" ? ' Valor padrão do acerto: '+fmt(s.valorAcaoFinal)+', ajuste se vender por outro preço.' : "")+
+      (sheet.kind==="indenizacao" ? ' A apólice continua ativa.' : "")+'</p>'+
     body+
     (sheet.error ? '<p class="alert" role="alert" style="margin-top:.9rem">'+esc(sheet.error)+'</p>' : "")+
     '<button type="button" class="btn '+confirmClass+' btn-block" style="margin-top:1rem;padding:1rem;font-size:1.05rem" '+
@@ -1825,6 +2430,13 @@ function confirmSheet(){
   if (sheet.kind !== "pagamento" && amount <= 0){
     sheet.error = "Informe um valor maior que zero.";
     sheet.desc = desc; render(); return;
+  }
+  if (nfcAvailable()){
+    /* Maquininha: valor primeiro, cartão identifica quem opera. */
+    sheet.desc = desc;
+    startCardWait(sheet.kind, { amount:amount, desc:desc,
+      cobrarJuros:sheet.cobrarJuros, seguro:sheet.seguro });
+    return;
   }
   var kind = sheet.kind, destId = sheet.destId, cobrar = sheet.cobrarJuros, seguroKey = sheet.seguro;
   sheet = null;
@@ -1974,6 +2586,10 @@ function render(){
         '<button type="button" class="btn btn-plain" data-action="new-game-cancel">Voltar</button>'+
         '<button type="button" class="btn btn-danger" data-action="new-game-confirm">Apagar e recomeçar</button>'+
       '</div></div></div>';
+  } else if (cardWait){
+    modal.innerHTML = cardWaitHtml();
+  } else if (opResult){
+    modal.innerHTML = opResultHtml();
   } else if (sheet){
     modal.innerHTML = sheetHtml();
   } else if (showProf){
@@ -1992,7 +2608,11 @@ document.addEventListener("click", function(ev){
 
   // clicar fora da folha fecha; clicar dentro, não
   if (action === "overlay-close"){
-    if (ev.target === el){ sheet = null; showProf = false; confirmNew = false; render(); }
+    if (ev.target === el){
+      if (cardWait) cancelCardWait();
+      else if (opResult){ opResult = null; render(); }
+      else { sheet = null; showProf = false; confirmNew = false; render(); }
+    }
     return;
   }
 
@@ -2066,6 +2686,40 @@ document.addEventListener("click", function(ev){
       break;
     case "unknown-dismiss": unknownTag = null; render(); break;
 
+    /* operação pelo cartão */
+    case "card-identify":
+      startCardWait(el.getAttribute("data-kind"), {});
+      break;
+    case "card-cancel": cancelCardWait(); break;
+    case "card-retry":
+      if (cardWait){ cardWait.error = ""; render(); startScan("operation"); armCardTimer(); }
+      break;
+    case "card-manual-toggle":
+      if (cardWait){ cardWait.manual = !cardWait.manual; render(); }
+      break;
+    case "card-manual-player":
+      identifyForOperation(playerById(id), null);
+      break;
+    case "card-unknown-bind":
+      if (cardWait && cardWait.unknown){
+        var tagDesconhecida = cardWait.unknown.tagId;
+        bindTagTo(id, tagDesconhecida);
+        toast("Cartão " + tagDesconhecida + " vinculado a " +
+          (playerById(id) ? playerById(id).nome : "jogador") + ".");
+        identifyForOperation(playerById(id), tagDesconhecida);
+      }
+      break;
+    case "card-unknown-dismiss":
+      if (cardWait){
+        if (cardWait.unknown)
+          ignoreTag = { tagId:cardWait.unknown.tagId, until:Date.now() + 2000 };
+        cardWait.unknown = null; cardWait.error = "";
+        render(); armCardTimer();
+      }
+      break;
+    case "result-close": opResult = null; render(); break;
+    case "result-undo": opResult = null; undo(); break;
+
     /* folha de operação */
     case "open-sheet": openSheet(el.getAttribute("data-kind"), el.getAttribute("data-seguro")); break;
     case "close-sheet": sheet = null; render(); break;
@@ -2090,7 +2744,10 @@ document.addEventListener("click", function(ev){
     case "sheet-confirm": confirmSheet(); break;
 
     /* profissão */
-    case "open-prof": showProf = true; render(); break;
+    case "open-prof":
+      if (nfcAvailable()) startCardWait("prof", {});
+      else { showProf = true; render(); }
+      break;
     case "close-prof": showProf = false; render(); break;
     case "prof-choose": chooseProfissao(id || ""); break;
 
@@ -2137,8 +2794,23 @@ document.addEventListener("click", function(ev){
     case "dia-resultado":
       diaSorte.resultado = Number(el.getAttribute("data-n")); diaSorte.error = ""; render(); break;
     case "dia-sortear": sortearNumero("dia"); break;
-    case "dia-guardar": diaSorteGuardar(); break;
-    case "dia-confirm": diaSorteConfirmar(); break;
+    case "dia-guardar":
+      if (nfcAvailable()) startCardWait("dia-guardar", {});
+      else diaSorteGuardar();
+      break;
+    case "dia-confirm":
+      if (nfcAvailable()){
+        ensureSorteioState();
+        if (diaSorte.numeros.length !== 2){
+          diaSorte.error = "Escolha dois números diferentes para apostar."; render(); break;
+        }
+        if (!diaSorte.resultado){
+          diaSorte.error = "Informe o número que saiu na roleta ou sorteie no app."; render(); break;
+        }
+        startCardWait("dia-confirm", { numeros:diaSorte.numeros.slice(),
+                                       resultado:diaSorte.resultado });
+      } else diaSorteConfirmar();
+      break;
     case "dia-novo": {
       var diaJogadorAtual = diaSorte.jogadorId;
       diaSorte = freshDiaSorte(); diaSorte.jogadorId = diaJogadorAtual; render(); break;
@@ -2146,6 +2818,7 @@ document.addEventListener("click", function(ev){
 
     /* banco: ações e bolsa */
     case "acao-comprar": {
+      if (nfcAvailable()){ startCardWait("acao-comprar", {}); break; }
       var selA = selected(), preco = game.settings.precoAcao;
       mutate(function(core){
         var p = core.players.filter(function(x){ return x.id===selA.id; })[0];
@@ -2157,6 +2830,7 @@ document.addEventListener("click", function(ev){
     }
     case "roleta": roleta = Number(el.getAttribute("data-n")); render(); break;
     case "bolsa-confirm": {
+      if (nfcAvailable()){ startCardWait("bolsa", { n:roleta }); break; }
       var selB = selected(), sB = game.settings, n = roleta;
       var valor = n <= 3 ? -sB.bolsaBaixa : n <= 6 ? 0 : sB.bolsaAlta;
       roleta = null;
@@ -2175,6 +2849,7 @@ document.addEventListener("click", function(ev){
 
     /* banco: empréstimos */
     case "emprestimo-pegar": {
+      if (nfcAvailable()){ startCardWait("emprestimo-pegar", {}); break; }
       var selE = selected();
       mutate(function(core){
         var p = core.players.filter(function(x){ return x.id===selE.id; })[0];
@@ -2186,6 +2861,7 @@ document.addEventListener("click", function(ev){
       break;
     }
     case "emprestimo-quitar": {
+      if (nfcAvailable()){ startCardWait("emprestimo-quitar", {}); break; }
       var selQ = selected();
       mutate(function(core){
         var p = core.players.filter(function(x){ return x.id===selQ.id; })[0];
@@ -2197,6 +2873,7 @@ document.addEventListener("click", function(ev){
       break;
     }
     case "emprestimo-quitar-todas": {
+      if (nfcAvailable()){ startCardWait("emprestimo-quitar-todas", {}); break; }
       var selT = selected(), qtd = selT.promissorias;
       var total = qtd * game.settings.promissoriaPagamento;
       mutate(function(core){
@@ -2214,8 +2891,9 @@ document.addEventListener("click", function(ev){
     /* banco: seguros */
     case "seguro-comprar": case "seguro-cancelar": {
       var sg = SEGUROS.filter(function(x){ return x.key===el.getAttribute("data-seguro"); })[0];
-      var selS = selected();
       if (!sg) break;
+      if (nfcAvailable()){ startCardWait(action, { seguro:sg.key }); break; }
+      var selS = selected();
       if (action === "seguro-comprar"){
         mutate(function(core){
           var p = core.players.filter(function(x){ return x.id===selS.id; })[0];
@@ -2317,6 +2995,7 @@ document.addEventListener("click", function(ev){
     case "new-game-confirm":
       stopScan();
       game = null; confirmNew = false; sheet = null; showProf = false;
+      cardWait = null; opResult = null; clearTimeout(cardTimer);
       unknownTag = null; roleta = null; profDraft = null; tab = "mesa";
       sorteio = freshSorteio(); diaSorte = freshDiaSorte();
       setup = { drafts:[{nome:"",cor:"vermelho",profissaoId:""},{nome:"",cor:"azul",profissaoId:""}],
@@ -2417,7 +3096,10 @@ document.addEventListener("submit", function(ev){
 });
 
 document.addEventListener("keydown", function(ev){
-  if (ev.key === "Escape" && (sheet || showProf || confirmNew)){
+  if (ev.key !== "Escape") return;
+  if (cardWait) cancelCardWait();
+  else if (opResult){ opResult = null; render(); }
+  else if (sheet || showProf || confirmNew){
     sheet = null; showProf = false; confirmNew = false; render();
   }
 });
