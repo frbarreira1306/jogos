@@ -1449,7 +1449,7 @@ function downloadHtml(){
   a.click();
   a.remove();
   setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
-  toast("Arquivo baixado como index.html: suba para a raiz do repositório jogos no GitHub.");
+  toast("Arquivo baixado como index.html.");
 }
 
 // ------------------------------------------------------------------ PWA / atalho
@@ -1509,27 +1509,9 @@ function registerServiceWorker(){
 // ------------------------------------------------------------------ ajuda
 function helpHtml(){
   return ''+
-  '<section class="card help" aria-label="Ajuda: GitHub, Chrome e tags NFC">'+
-    '<h3 class="section-title">'+icon("download",20)+' Levar para o GitHub e usar o NFC</h3>'+
-    '<h4>1. Baixar e publicar</h4>'+
-    '<ol>'+
-      '<li>Toque em <strong>Baixar este arquivo .HTML</strong> aqui embaixo.</li>'+
-      '<li>No <strong>github.com</strong>, abra o repositório <strong>jogos</strong> (<code>frbarreira1306/jogos</code>).</li>'+
-      '<li><strong>Add file → Upload files</strong>, envie o <code>index.html</code> baixado para a <strong>raiz</strong> do repositório e faça o commit. '+
-        'Se já houver um <code>index.html</code> lá, o upload substitui pelo novo. '+
-        'Mantenha ao lado dele, na raiz, os arquivos do atalho — <code>manifest.webmanifest</code>, '+
-        '<code>sw.js</code>, <code>icon-192.png</code>, <code>icon-512.png</code> e '+
-        '<code>apple-touch-icon.png</code> — é deles que vem o ícone personalizado na tela inicial; '+
-        'sem eles, a maquininha continua funcionando, só não instala como app.</li>'+
-      '<li>Em <strong>Settings → Pages</strong>, escolha <em>Deploy from a branch</em> (branch principal, pasta <code>/ (root)</code>) e salve.</li>'+
-      '<li>Abra no <strong>Chrome do Android</strong>: '+
-        '<code>https://frbarreira1306.github.io/jogos/</code> — '+
-        'é esse endereço HTTPS que libera a leitura NFC. Para virar atalho com ícone próprio, '+
-        'no Chrome toque no menu <strong>⋮</strong> e escolha <strong>Instalar app</strong> '+
-        '(ou <strong>Adicionar à tela inicial</strong>) — na página inicial da maquininha também há o '+
-        'botão <strong>Instalar atalho no celular</strong>.</li>'+
-    '</ol>'+
-    '<h4>2. Gravar os cartões (uma vez só)</h4>'+
+  '<section class="card help" aria-label="Ajuda: cartões NFC e como jogar">'+
+    '<h3 class="section-title">'+icon("nfc",20)+' Cartões NFC e como jogar</h3>'+
+    '<h4>1. Gravar os cartões (uma vez só)</h4>'+
     '<ol>'+
       '<li>Instale o <strong>NFC Tools</strong> gratuito do wakdev (ícone laranja).</li>'+
       '<li>Para cada jogador: <strong>Escrever → Adicionar um registro → Texto</strong>, digite '+
@@ -1538,7 +1520,7 @@ function helpHtml(){
         '<strong>Não bloqueie a tag</strong>, para poder regravar depois.</li>'+
       '<li>Cole cada tag num cartão ou papelão e escreva o nome do jogador.</li>'+
     '</ol>'+
-    '<h4>3. Jogar</h4>'+
+    '<h4>2. Jogar</h4>'+
     '<ul>'+
       '<li>Como numa maquininha: escolha a operação e digite o valor primeiro — <strong>Receber</strong>, <strong>Pagar</strong>, '+
         '<strong>Dia do Pagamento</strong> e as operações do <strong>Banco</strong> (ação, bolsa, promissória, seguro, Dia de Sorte). '+
@@ -2252,7 +2234,7 @@ function ajustesHtml(){
       '<h3 class="section-title"><span style="color:var(--gold)">'+icon("nfc",20)+'</span> Cartões NFC</h3>'+
       '<p class="small dim" style="margin-top:.3rem">'+esc(nfcAvailable()
         ? "Grave em cada tag o texto JOGADOR-1, JOGADOR-2… (na ordem da lista) pelo NFC Tools ou pelo botão Gravar de cada jogador — sem bloquear a tag. Depois vincule pelo código ou lendo a tag. Nas operações, quem opera é o cartão aproximado na hora de confirmar."
-        : "Neste navegador a leitura NFC não está liberada — ela só funciona no Chrome do Android, em HTTPS (GitHub Pages). Vincule cada tag pelo código gravado nela (JOGADOR-1, JOGADOR-2…); quando abrir no Chrome, as operações passam a pedir o cartão de quem opera.")+'</p>'+
+        : "Neste navegador a leitura NFC não está liberada — ela só funciona no Chrome do Android, em HTTPS. Vincule cada tag pelo código gravado nela (JOGADOR-1, JOGADOR-2…); quando abrir no Chrome, as operações passam a pedir o cartão de quem opera.")+'</p>'+
       '<button type="button" class="btn btn-gold btn-block" style="margin-top:.9rem" data-action="bind-all">'+
         'Vincular todos pelo código (JOGADOR-1, 2, 3…)</button>'+
       '<ul class="stack" style="padding:0;margin:.9rem 0 0">'+tagRows+'</ul>'+
