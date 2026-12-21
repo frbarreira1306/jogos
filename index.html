@@ -17,7 +17,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#14532d">
-<meta name="description" content="Maquininha NFC para o Jogo da Vida: saldos, profissões, ações, empréstimos e seguros, com leitura de tags NFC no Chrome do Android.">
+<meta name="description" content="Maquininha NFC para o Jogo da Vida: saldos, profissões, sorteios, ações, empréstimos e seguros, com leitura de tags NFC no Chrome do Android.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%2314532d'/%3E%3Cpath d='M38 32a26 26 0 0 1 0 36M52 24a38 38 0 0 1 0 52M66 16a50 50 0 0 1 0 68' stroke='%23fbbf24' stroke-width='8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 <title>Maquininha NFC – Jogo da Vida</title>
 <style>
@@ -201,6 +201,20 @@
   }
   .roleta button[aria-pressed="true"]{background:var(--gold);color:#fff}
   .rank-item{list-style:none}
+  .spin-row{display:flex;align-items:center;gap:1rem;margin-top:.9rem}
+  .spin-display{
+    width:4.6rem;height:4.6rem;border-radius:999px;flex-shrink:0;
+    background:var(--felt);color:#fff;border:4px dashed var(--gold);
+    display:flex;align-items:center;justify-content:center;
+    font-family:var(--display);font-size:2rem;font-weight:800;
+  }
+  .spin-display.spinning{animation:nfc-pulse .45s ease-in-out infinite}
+  @media (prefers-reduced-motion: reduce){.spin-display.spinning{animation:none}}
+  .result-banner{border-radius:1.25rem;padding:.9rem 1rem;margin-top:.9rem;font-weight:700}
+  .result-banner.win{background:var(--surface-alt)}
+  .result-banner.lose{background:var(--bg);color:var(--dim)}
+  .bet-row{display:flex;align-items:center;gap:.6rem;background:var(--bg);border-radius:1rem;padding:.65rem .85rem}
+  .subhead{font-family:var(--display);font-weight:800;margin-top:1.1rem;display:flex;align-items:center;gap:.5rem}
   .rank-list{margin:1rem 0 0;padding:0;display:grid;gap:.75rem}
   .rank-pos{font-family:var(--display);font-size:1.5rem;font-weight:800;color:var(--dim);width:1.8rem;text-align:center;flex-shrink:0}
   .dl{margin:.8rem 0 0;display:grid;gap:.3rem;font-size:.9rem;color:var(--dim)}
@@ -302,6 +316,8 @@ var DEFAULT_SETTINGS = {
   precoAcao:50000, valorAcaoFinal:120000, bolsaBaixa:60000, bolsaAlta:120000,
   emprestimoValor:20000, promissoriaPagamento:25000, jurosPromissoria:1000,
   seguroCarro:1000, seguroCasa:10000, seguroVida:10000, seguroVidaFinal:8000,
+  limiteApostaRoleta:24000, multiplicadorAposta:10,
+  diaSortePremio:20000, diaSorteApostaNumero:10000, diaSortePremioMaximo:300000,
   profissoes: DEFAULT_PROFISSOES
 };
 
@@ -318,7 +334,12 @@ var SETTINGS_FIELDS = [
   ["seguroCarro","Seguro de carro",""],
   ["seguroCasa","Seguro de casa",""],
   ["seguroVida","Seguro de vida",""],
-  ["seguroVidaFinal","Seguro de vida no acerto final",""]
+  ["seguroVidaFinal","Seguro de vida no acerto final",""],
+  ["limiteApostaRoleta","Sorteio: limite de aposta por jogador","Apostando na Roleta, somando os dois números"],
+  ["multiplicadorAposta","Sorteio: prêmio de quem acerta o número","Vezes o valor apostado naquele número","x"],
+  ["diaSortePremio","Dia de Sorte: prêmio para guardar",""],
+  ["diaSorteApostaNumero","Dia de Sorte: aposta em cada número","São dois números; ao acertar, o total apostado é devolvido ao banco"],
+  ["diaSortePremioMaximo","Dia de Sorte: prêmio máximo ao acertar","Antes de devolver o total apostado"]
 ];
 
 var CORES = [
@@ -365,7 +386,9 @@ var ICONS = {
   download:'<path d="M12 4v11M7 10.5 12 15.5l5-5"/><path d="M4.5 19.5h15"/>',
   alert:'<path d="M12 4 2.8 20h18.4z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.3" r=".9" fill="currentColor" stroke="none"/>',
   doc:'<path d="M7 3.5h7L19 8.5v12H7z"/><path d="M14 3.5v5h5M10 13h5M10 16.5h5"/>',
-  grad:'<path d="m12 5 10 4.5L12 14 2 9.5z"/><path d="M6.5 11.5V16c0 1.7 2.5 3 5.5 3s5.5-1.3 5.5-3v-4.5M22 9.5V15"/>'
+  grad:'<path d="m12 5 10 4.5L12 14 2 9.5z"/><path d="M6.5 11.5V16c0 1.7 2.5 3 5.5 3s5.5-1.3 5.5-3v-4.5M22 9.5V15"/>',
+  ticket:'<path d="M4 7h16v3a2.5 2.5 0 0 0 0 5v3H4v-3a2.5 2.5 0 0 0 0-5z"/><path d="M14 7.5v2M14 11v2M14 14.5v2"/>',
+  star:'<path d="m12 4 2.3 4.9 5.2.7-3.8 3.7.9 5.2-4.6-2.5-4.6 2.5.9-5.2L4.5 9.6l5.2-.7z"/>'
 };
 function icon(name, size){
   size = size || 20;
@@ -421,6 +444,16 @@ var confirmNew = false;
 var unknownTag = null;       // {tagId, text}
 var roleta = null;
 var confirmRemoveId = null;
+var sorteio = freshSorteio();   // Apostando na Roleta (rascunho, fora da partida salva)
+var diaSorte = freshDiaSorte(); // Dia de Sorte (rascunho)
+var sorteioTimer = null;
+function freshSorteio(){
+  return { giradorId:null, apostas:[], draftPlayerId:null, draftNumero:null,
+           draftValor:"10000", resultado:null, girando:false, error:"", resolvido:null };
+}
+function freshDiaSorte(){
+  return { jogadorId:null, numeros:[], resultado:null, girando:false, error:"", resolvido:null };
+}
 var profDraft = null;        // rascunho da tabela de profissões nos Ajustes
 var setup = {
   drafts:[{nome:"",cor:"vermelho",profissaoId:""},{nome:"",cor:"azul",profissaoId:""}],
@@ -478,6 +511,7 @@ function undo(){
   var prev = game.undoStack[game.undoStack.length-1];
   game = Object.assign(clone(prev), { undoStack: game.undoStack.slice(0,-1) });
   roleta = null;
+  sorteio.resolvido = null; diaSorte.resolvido = null;
   saveGame(); render();
   toast("Última operação desfeita.");
 }
@@ -505,6 +539,204 @@ function aplicarProfissao(core, playerId, prof){
 }
 function selectPlayer(id){
   mutate(function(core){ core.selectedId = id; }, { undo:false });
+}
+
+// ------------------------------------------------------------------ sorteios
+function fmtMult(m){
+  return String(m).replace(".", ",") + "×";
+}
+function playerById(id){
+  return game ? (game.players.filter(function(p){ return p.id === id; })[0] || null) : null;
+}
+function ensureSorteioState(){
+  if (!game) return;
+  if (!playerById(sorteio.giradorId)) sorteio.giradorId = selected().id;
+  sorteio.apostas = sorteio.apostas.filter(function(a){
+    return playerById(a.playerId) && a.playerId !== sorteio.giradorId;
+  });
+  var draft = playerById(sorteio.draftPlayerId);
+  if (!draft || draft.id === sorteio.giradorId){
+    var others = game.players.filter(function(p){ return p.id !== sorteio.giradorId; });
+    sorteio.draftPlayerId = others.length ? others[0].id : null;
+  }
+  if (!playerById(diaSorte.jogadorId)) diaSorte.jogadorId = selected().id;
+  diaSorte.numeros = diaSorte.numeros.filter(function(n,i,arr){
+    return n >= 1 && n <= 10 && arr.indexOf(n) === i;
+  }).slice(0,2);
+}
+function syncApostaValor(){
+  var el = $("#aposta-valor");
+  if (el && typeof el.value === "string") sorteio.draftValor = el.value;
+}
+function apostasDe(playerId){
+  return sorteio.apostas.filter(function(a){ return a.playerId === playerId; });
+}
+function totalApostado(playerId){
+  return apostasDe(playerId).reduce(function(t,a){ return t + a.valor; }, 0);
+}
+function addAposta(){
+  syncApostaValor();
+  ensureSorteioState();
+  var s = game.settings;
+  var apostador = playerById(sorteio.draftPlayerId);
+  var valor = Math.round(Number(sorteio.draftValor));
+  function fail(msg){ sorteio.error = msg; render(); }
+  if (!apostador) return fail("Escolha quem vai apostar.");
+  if (apostador.id === sorteio.giradorId)
+    return fail(apostador.nome + " vai girar a roleta e não aposta nesta rodada (só no Dia de Sorte).");
+  if (!sorteio.draftNumero) return fail("Escolha o número da aposta, de 1 a 10.");
+  if (!isFinite(valor) || valor <= 0) return fail("Informe o valor da aposta.");
+  var atuais = apostasDe(apostador.id);
+  if (atuais.length >= 2)
+    return fail(apostador.nome + " já apostou em dois números — remova uma aposta para trocar.");
+  if (atuais.some(function(a){ return a.numero === sorteio.draftNumero; }))
+    return fail(apostador.nome + " já apostou no número " + sorteio.draftNumero + ". Remova aquela aposta para alterar o valor.");
+  if (totalApostado(apostador.id) + valor > s.limiteApostaRoleta)
+    return fail("O total de " + apostador.nome + " passaria do limite de " + fmt(s.limiteApostaRoleta) +
+      " (já apostou " + fmt(totalApostado(apostador.id)) + ").");
+  sorteio.apostas.push({ playerId:apostador.id, numero:sorteio.draftNumero, valor:valor });
+  sorteio.draftNumero = null;
+  sorteio.error = "";
+  render();
+  toast("Aposta registrada: " + apostador.nome + " colocou " + fmt(valor) +
+    " no número " + sorteio.apostas[sorteio.apostas.length-1].numero + ".");
+}
+function sorteioPreview(){
+  var s = game.settings;
+  return game.players.filter(function(p){ return apostasDe(p.id).length; }).map(function(p){
+    var liquido = apostasDe(p.id).reduce(function(t,a){
+      return t + (a.numero === sorteio.resultado ? a.valor * s.multiplicadorAposta : -a.valor);
+    }, 0);
+    return { player:p, total:totalApostado(p.id), liquido:liquido };
+  });
+}
+function resolveSorteio(){
+  ensureSorteioState();
+  if (!sorteio.apostas.length){ sorteio.error = "Registre pelo menos uma aposta antes de resolver."; render(); return; }
+  if (!sorteio.resultado){ sorteio.error = "Informe o número que saiu na roleta ou sorteie no app."; render(); return; }
+  var s = game.settings, resultado = sorteio.resultado;
+  var girador = playerById(sorteio.giradorId);
+  var apostas = sorteio.apostas.slice();
+  var preview = sorteioPreview();
+  var linhas = preview.map(function(item){
+    return item.player.nome + ": " + (item.liquido > 0 ? "ganhou " + fmt(item.liquido)
+      : item.liquido < 0 ? "perdeu " + fmt(-item.liquido) : "ficou no zero") +
+      " · novo saldo " + fmt(item.player.saldo + item.liquido);
+  });
+  sorteio = freshSorteio();
+  sorteio.giradorId = girador ? girador.id : null;
+  sorteio.resolvido = {
+    titulo:"Saiu o número " + resultado + (girador ? " na vez de " + girador.nome : ""),
+    linhas:linhas
+  };
+  mutate(function(core){
+    apostas.forEach(function(a){
+      var p = core.players.filter(function(x){ return x.id === a.playerId; })[0];
+      if (!p) return;
+      var acertou = a.numero === resultado;
+      var delta = acertou ? a.valor * core.settings.multiplicadorAposta : -a.valor;
+      p.saldo += delta;
+      pushTx(core, p, "sorteio-roleta",
+        "Apostando na Roleta — apostou " + fmt(a.valor) + " no número " + a.numero +
+        ", saiu " + resultado + (acertou
+          ? ": acertou e recebeu " + fmtMult(core.settings.multiplicadorAposta) + " do banco"
+          : ": errou e perdeu a aposta"),
+        delta);
+    });
+  });
+  toast("Sorteio resolvido: saiu o número " + resultado + ". Confira o resultado de cada apostador.");
+}
+function diaSorteTotalAposta(){
+  return 2 * game.settings.diaSorteApostaNumero;
+}
+function diaSorteLiquido(){
+  return game.settings.diaSortePremioMaximo - diaSorteTotalAposta();
+}
+function diaSorteGuardar(){
+  ensureSorteioState();
+  var jogador = playerById(diaSorte.jogadorId);
+  var premio = game.settings.diaSortePremio;
+  diaSorte = freshDiaSorte();
+  diaSorte.jogadorId = jogador.id;
+  diaSorte.resolvido = {
+    titulo:jogador.nome + " guardou o prêmio do Dia de Sorte",
+    linhas:["Recebeu " + fmt(premio) + " do banco · novo saldo " + fmt(jogador.saldo + premio)]
+  };
+  mutate(function(core){
+    var p = core.players.filter(function(x){ return x.id === jogador.id; })[0];
+    p.saldo += core.settings.diaSortePremio;
+    pushTx(core, p, "dia-de-sorte", "Dia de Sorte — guardou o prêmio", core.settings.diaSortePremio);
+  });
+  toast(jogador.nome + " guardou " + fmt(premio) + " do Dia de Sorte.");
+}
+function diaSorteConfirmar(){
+  ensureSorteioState();
+  var jogador = playerById(diaSorte.jogadorId);
+  if (diaSorte.numeros.length !== 2){
+    diaSorte.error = "Escolha dois números diferentes para apostar."; render(); return;
+  }
+  if (!diaSorte.resultado){
+    diaSorte.error = "Informe o número que saiu na roleta ou sorteie no app."; render(); return;
+  }
+  var s = game.settings, numeros = diaSorte.numeros.slice(), resultado = diaSorte.resultado;
+  var acertou = numeros.indexOf(resultado) >= 0;
+  var total = diaSorteTotalAposta(), liquido = acertou ? diaSorteLiquido() : 0;
+  diaSorte = freshDiaSorte();
+  diaSorte.jogadorId = jogador.id;
+  diaSorte.resolvido = {
+    titulo: acertou
+      ? "Saiu o " + resultado + " — " + jogador.nome + " acertou no Dia de Sorte!"
+      : "Saiu o " + resultado + " — " + jogador.nome + " não acertou no Dia de Sorte.",
+    linhas:[ acertou
+      ? "Prêmio " + fmt(s.diaSortePremioMaximo) + " − devolução da aposta " + fmt(total) +
+        " = " + fmt(liquido) + " creditados · novo saldo " + fmt(jogador.saldo + liquido)
+      : "Apostou nos números " + numeros.join(" e ") + " e ficou sem os " + fmt(total) +
+        " · saldo continua " + fmt(jogador.saldo) ]
+  };
+  mutate(function(core){
+    var p = core.players.filter(function(x){ return x.id === jogador.id; })[0];
+    p.saldo += liquido;
+    pushTx(core, p, "dia-de-sorte",
+      acertou
+        ? "Dia de Sorte — apostou nos números " + numeros.join(" e ") + ", saiu " + resultado +
+          ": prêmio " + fmt(core.settings.diaSortePremioMaximo) +
+          " − devolução da aposta " + fmt(total)
+        : "Dia de Sorte — apostou nos números " + numeros.join(" e ") + ", saiu " + resultado +
+          ": ficou sem os " + fmt(total),
+      liquido);
+  });
+  toast(acertou
+    ? jogador.nome + " ganhou " + fmt(liquido) + " líquidos no Dia de Sorte!"
+    : "Dia de Sorte: saiu " + resultado + " e " + jogador.nome + " ficou sem o prêmio.");
+}
+function sortearNumero(alvo){
+  if (sorteio.girando || diaSorte.girando) return;
+  var state = alvo === "dia" ? diaSorte : sorteio;
+  state.error = "";
+  var reduzido = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduzido){
+    state.resultado = 1 + Math.floor(Math.random() * 10);
+    render();
+    toast("A roleta parou no número " + state.resultado + ".");
+    return;
+  }
+  state.girando = true;
+  var ticks = 0;
+  clearInterval(sorteioTimer);
+  sorteioTimer = setInterval(function(){
+    if (!game){ clearInterval(sorteioTimer); state.girando = false; return; }
+    ticks += 1;
+    state.resultado = 1 + Math.floor(Math.random() * 10);
+    if (ticks >= 14){
+      clearInterval(sorteioTimer);
+      state.girando = false;
+      render();
+      toast("A roleta parou no número " + state.resultado + ".");
+      return;
+    }
+    render();
+  }, 80);
+  render();
 }
 
 // ------------------------------------------------------------------ NFC
@@ -693,6 +925,12 @@ function helpHtml(){
     '<h4>3. Jogar</h4>'+
     '<ul>'+
       '<li>Na aba <strong>Mesa</strong>, toque em <strong>Ler tag</strong> e encoste o cartão: o jogador fica selecionado para receber, pagar, transferir e Dia do Pagamento.</li>'+
+      '<li>Na aba <strong>Banco</strong>, a seção <strong>Sorteios</strong> resolve o <strong>Apostando na Roleta</strong> '+
+        '(os adversários de quem gira apostam até '+fmt(DEFAULT_SETTINGS.limiteApostaRoleta)+' em um ou dois números; '+
+        'quem acerta recebe '+fmtMult(DEFAULT_SETTINGS.multiplicadorAposta)+' do banco) e o <strong>Dia de Sorte</strong> '+
+        '(guardar '+fmt(DEFAULT_SETTINGS.diaSortePremio)+' ou apostar em dois números pelo prêmio de '+
+        fmt(DEFAULT_SETTINGS.diaSortePremioMaximo)+'). Dá para informar o número da roleta física ou sortear no app, '+
+        'e os valores são editáveis nos Ajustes.</li>'+
       '<li>Sem NFC por perto, tocar no jogador na lista faz o mesmo efeito — o jogo nunca trava.</li>'+
       '<li>Nos <strong>Ajustes</strong> dá para vincular todos pelo código de uma vez, vincular/desvincular um código específico e, no Chrome, gravar a tag pelo próprio app.</li>'+
       '<li>A partida fica <strong>salva neste navegador, neste aparelho</strong> (localStorage): recarregar a página não apaga nada, mas trocar de aparelho ou limpar os dados do Chrome começa outra partida.</li>'+
@@ -749,7 +987,7 @@ function setupHtml(){
       '<div class="hero-badge">'+icon("nfc",38)+'</div>'+
       '<h1>Maquininha do Jogo da Vida</h1>'+
       '<p>O celular é o banco da partida: encoste o cartão NFC de cada jogador '+
-      '(ou toque no nome dele) para receber, pagar e cuidar de ações, empréstimos e seguros.</p>'+
+      '(ou toque no nome dele) para receber, pagar e cuidar de sorteios, ações, empréstimos e seguros.</p>'+
     '</header>'+
     '<section class="setup-list" aria-label="Jogadores">'+cards+
       (setup.drafts.length < 8
@@ -770,7 +1008,9 @@ function setupHtml(){
     (setup.error ? '<p class="alert" role="alert" style="margin-top:1rem">'+esc(setup.error)+'</p>' : "")+
     '<button type="button" class="btn btn-felt btn-block" style="margin-top:1.25rem;padding:1.05rem;font-size:1.2rem" '+
       'data-action="setup-start">Começar a partida</button>'+
-    '<div style="margin-top:1.5rem">'+helpHtml()+'</div>'+
+    '<p style="text-align:center;margin-top:1.5rem">'+
+      '<button type="button" class="small dim" style="font-weight:700;text-decoration:underline;text-underline-offset:3px" '+
+        'data-action="download-html">'+icon("download",15)+' Baixar este arquivo .HTML</button></p>'+
   '</main>';
 }
 function syncSetupFromDom(){
@@ -925,6 +1165,200 @@ function mesaHtml(){
     bankCard + quick + lastHtml;
 }
 
+// ------------------------------------------------------------------ sorteios (tela)
+function numeroGridHtml(action, selectedNums, ariaLabel, disabled){
+  return '<div class="roleta" role="group" aria-label="'+ariaLabel+'">'+
+    [1,2,3,4,5,6,7,8,9,10].map(function(n){
+      return '<button type="button" aria-label="'+ariaLabel+': '+n+'" '+
+        'aria-pressed="'+(selectedNums.indexOf(n) >= 0)+'" '+(disabled ? "disabled " : "")+
+        'data-action="'+action+'" data-n="'+n+'">'+n+'</button>';
+    }).join("")+'</div>';
+}
+function spinRowHtml(state, sortearAction, texto){
+  return '<div class="spin-row">'+
+    '<span class="spin-display'+(state.girando ? " spinning" : "")+'" aria-label="Número da roleta">'+
+      (state.resultado || "?")+'</span>'+
+    '<div class="grow"><p class="small dim">'+texto+'</p>'+
+      '<button type="button" class="btn btn-gold" style="margin-top:.55rem" '+
+        'data-action="'+sortearAction+'" '+(state.girando ? "disabled" : "")+'>'+
+        icon("dice",18)+' '+(state.girando ? "Girando…" : "Sortear no app")+'</button>'+
+    '</div></div>';
+}
+function resolvidoHtml(resolvido, novoAction, novoLabel){
+  if (!resolvido) return "";
+  return '<div class="result-banner win" role="status">'+
+    '<p class="display" style="font-weight:800">'+esc(resolvido.titulo)+'</p>'+
+    resolvido.linhas.map(function(l){
+      return '<p class="small" style="margin-top:.3rem;font-weight:600">'+esc(l)+'</p>';
+    }).join("")+
+    '<button type="button" class="btn btn-plain btn-block" style="margin-top:.8rem" '+
+      'data-action="'+novoAction+'">'+novoLabel+'</button></div>';
+}
+function sorteiosHtml(){
+  ensureSorteioState();
+  var s = game.settings;
+  var girador = playerById(sorteio.giradorId);
+  var apostador = playerById(sorteio.draftPlayerId);
+
+  /* ---- Apostando na Roleta ---- */
+  var giradorChips = game.players.map(function(p){
+    return '<button type="button" class="pill" aria-pressed="'+(p.id === sorteio.giradorId)+'" '+
+      'aria-label="'+esc(p.nome)+' vai girar a roleta" data-action="sorteio-girador" data-id="'+p.id+'">'+
+      '<span class="dot" style="background:'+corHex(p.cor)+';width:.85rem;height:.85rem"></span>'+esc(p.nome)+'</button>';
+  }).join("");
+  var apostadorChips = game.players.filter(function(p){ return p.id !== sorteio.giradorId; }).map(function(p){
+    var total = totalApostado(p.id);
+    return '<button type="button" class="pill" aria-pressed="'+(p.id === sorteio.draftPlayerId)+'" '+
+      'aria-label="Aposta de '+esc(p.nome)+'" data-action="sorteio-apostador" data-id="'+p.id+'">'+
+      '<span class="dot" style="background:'+corHex(p.cor)+';width:.85rem;height:.85rem"></span>'+esc(p.nome)+
+      (total ? ' · '+fmt(total) : "")+'</button>';
+  }).join("");
+  var quickValores = [1000,5000,10000,Math.round(s.limiteApostaRoleta/2),s.limiteApostaRoleta]
+    .filter(function(v,i,arr){ return v > 0 && arr.indexOf(v) === i; });
+  var draftTotal = apostador ? totalApostado(apostador.id) : 0;
+  var draftValorNum = Math.round(Number(sorteio.draftValor)) || 0;
+  var avisoSaldo = apostador && draftTotal + draftValorNum > apostador.saldo
+    ? '<p class="small" style="margin-top:.6rem;font-weight:700;color:var(--gold)">'+icon("alert",15)+
+      ' '+esc(apostador.nome)+' tem '+fmt(apostador.saldo)+' de saldo: pelas regras, '+
+      'não pode pegar empréstimo para apostar.</p>' : "";
+
+  var betRows = sorteio.apostas.length
+    ? '<div class="stack" style="margin-top:.7rem">'+sorteio.apostas.map(function(a,i){
+        var p = playerById(a.playerId);
+        var ganhou = sorteio.resultado && !sorteio.girando && a.numero === sorteio.resultado;
+        return '<div class="bet-row">'+
+          '<span class="dot" style="background:'+(p ? corHex(p.cor) : "#999")+'"></span>'+
+          '<span class="grow"><strong>'+esc(p ? p.nome : "?")+'</strong> · '+fmt(a.valor)+
+            ' no número <strong>'+a.numero+'</strong>'+
+            (sorteio.resultado && !sorteio.girando
+              ? (ganhou ? ' — <span class="pos" style="font-weight:800">acertou, recebe '+
+                    fmt(a.valor * s.multiplicadorAposta)+'</span>'
+                  : ' — <span class="neg" style="font-weight:700">errou, perde '+fmt(a.valor)+'</span>')
+              : "")+'</span>'+
+          '<button type="button" class="icon-btn" data-action="sorteio-remove-bet" data-i="'+i+'" '+
+            'aria-label="Remover aposta de '+esc(p ? p.nome : "")+' no número '+a.numero+'">'+icon("x",18)+'</button>'+
+        '</div>';
+      }).join("")+'</div>'+
+      '<button type="button" class="btn btn-soft btn-block" style="margin-top:.6rem" '+
+        'data-action="sorteio-clear">Limpar todas as apostas</button>'
+    : '<p class="inset small dim" style="margin-top:.7rem">Nenhuma aposta registrada ainda.</p>';
+
+  var previewHtml = "";
+  if (sorteio.apostas.length && sorteio.resultado && !sorteio.girando){
+    previewHtml = '<div class="result-banner win" style="margin-top:.9rem">'+
+      '<p class="display" style="font-weight:800">Saiu o número '+sorteio.resultado+' — confira antes de confirmar</p>'+
+      sorteioPreview().map(function(item){
+        return '<p class="small" style="margin-top:.3rem;font-weight:600">'+esc(item.player.nome)+': '+
+          (item.liquido > 0 ? '<span class="pos">+ '+fmt(item.liquido)+'</span>'
+            : item.liquido < 0 ? '<span class="neg">'+fmt(item.liquido)+'</span>' : "$ 0")+
+          ' · saldo '+fmt(item.player.saldo)+' → '+fmt(item.player.saldo + item.liquido)+'</p>';
+      }).join("")+'</div>';
+  }
+
+  var roletaSection =
+    '<h4 class="subhead" style="margin-top:.4rem"><span style="color:var(--gold)">'+icon("ticket",19)+'</span> Apostando na Roleta</h4>'+
+    '<p class="small dim" style="margin-top:.3rem">Quando um adversário vai girar a roleta, os outros podem apostar '+
+      'num número de 1 a 10 — até '+fmt(s.limiteApostaRoleta)+' no total por jogador, podendo dividir em dois números. '+
+      'Quem acerta recebe do banco '+fmtMult(s.multiplicadorAposta)+' o valor apostado naquele número; quem erra perde a aposta. '+
+      'Quem gira não aposta na própria vez (só no Dia de Sorte), e é proibido pegar empréstimo para apostar.</p>'+
+    '<p class="label" style="margin-top:.9rem">Quem vai girar a roleta (não aposta)</p>'+
+    '<div class="chips" style="margin-top:0" aria-label="Quem vai girar a roleta">'+giradorChips+'</div>'+
+    '<p class="label" style="margin-top:.9rem">Quem aposta</p>'+
+    '<div class="chips" style="margin-top:0" aria-label="Quem aposta">'+apostadorChips+'</div>'+
+    '<p class="label" style="margin-top:.9rem">Número da aposta'+
+      (apostador ? ' de '+esc(apostador.nome) : "")+'</p>'+
+    numeroGridHtml("sorteio-numero", sorteio.draftNumero ? [sorteio.draftNumero] : [], "Número da aposta", false)+
+    '<div class="row" style="margin-top:.8rem;align-items:stretch">'+
+      '<label class="money-field grow">$ <input id="aposta-valor" type="number" inputmode="numeric" min="0" '+
+        'value="'+esc(sorteio.draftValor)+'" aria-label="Valor da aposta"></label>'+
+      '<button type="button" class="btn btn-accent" data-action="sorteio-add">Registrar aposta</button>'+
+    '</div>'+
+    '<div class="quick-amounts" style="justify-content:flex-start" aria-label="Valores rápidos da aposta">'+
+      quickValores.map(function(v){
+        return '<button type="button" aria-pressed="'+(draftValorNum === v)+'" '+
+          'data-action="sorteio-quick-valor" data-v="'+v+'">'+fmt(v)+'</button>';
+      }).join("")+'</div>'+
+    (apostador ? '<p class="tiny dim" style="margin-top:.5rem">'+esc(apostador.nome)+' já apostou '+
+      fmt(draftTotal)+' de '+fmt(s.limiteApostaRoleta)+' · saldo '+fmt(apostador.saldo)+'.</p>' : "")+
+    avisoSaldo+
+    '<p class="label" style="margin-top:1rem">Apostas registradas</p>'+betRows+
+    '<p class="label" style="margin-top:1rem">Número que saiu na roleta'+
+      (girador ? ' de '+esc(girador.nome) : "")+'</p>'+
+    numeroGridHtml("sorteio-resultado", sorteio.resultado ? [sorteio.resultado] : [],
+      "Número que saiu na roleta", sorteio.girando)+
+    spinRowHtml(sorteio, "sorteio-sortear",
+      "Toque no número que saiu na roleta física ou sorteie aqui no app.")+
+    previewHtml+
+    (sorteio.error ? '<p class="alert" role="alert" style="margin-top:.8rem">'+esc(sorteio.error)+'</p>' : "")+
+    '<button type="button" class="btn btn-gold btn-block" style="margin-top:.9rem;padding:1rem" '+
+      'data-action="sorteio-confirm" '+(sorteio.girando ? "disabled" : "")+'>'+
+      icon("ticket",19)+' Resolver apostas</button>'+
+    resolvidoHtml(sorteio.resolvido, "sorteio-novo", "Novo sorteio na roleta");
+
+  /* ---- Dia de Sorte ---- */
+  var diaJogador = playerById(diaSorte.jogadorId);
+  var diaChips = game.players.map(function(p){
+    return '<button type="button" class="pill" aria-pressed="'+(p.id === diaSorte.jogadorId)+'" '+
+      'aria-label="Dia de Sorte de '+esc(p.nome)+'" data-action="dia-jogador" data-id="'+p.id+'">'+
+      '<span class="dot" style="background:'+corHex(p.cor)+';width:.85rem;height:.85rem"></span>'+esc(p.nome)+'</button>';
+  }).join("");
+  var diaAcertou = diaSorte.resultado && diaSorte.numeros.indexOf(diaSorte.resultado) >= 0;
+  var diaPreview = "";
+  if (diaSorte.numeros.length === 2 && diaSorte.resultado && !diaSorte.girando && diaJogador){
+    diaPreview = '<div class="result-banner '+(diaAcertou ? "win" : "lose")+'">'+
+      (diaAcertou
+        ? '<p class="display" style="font-weight:800">Saiu o '+diaSorte.resultado+' — '+esc(diaJogador.nome)+' acertou!</p>'+
+          '<p class="small" style="margin-top:.3rem;font-weight:600">Prêmio '+fmt(s.diaSortePremioMaximo)+
+          ' − devolução da aposta '+fmt(diaSorteTotalAposta())+' = <span class="pos">+ '+
+          fmt(diaSorteLiquido())+'</span> · saldo '+fmt(diaJogador.saldo)+' → '+
+          fmt(diaJogador.saldo + diaSorteLiquido())+'</p>'
+        : '<p class="display" style="font-weight:800">Saiu o '+diaSorte.resultado+' — não foi dessa vez.</p>'+
+          '<p class="small" style="margin-top:.3rem;font-weight:600">'+esc(diaJogador.nome)+
+          ' apostou nos números '+diaSorte.numeros.join(" e ")+' e fica sem os '+
+          fmt(diaSorteTotalAposta())+'; o saldo continua '+fmt(diaJogador.saldo)+'.</p>')+
+      '</div>';
+  }
+  var diaSection =
+    '<div style="margin-top:1.5rem;border-top:1px solid var(--border);padding-top:1.1rem">'+
+    '<h4 class="subhead" style="margin-top:0"><span style="color:var(--gold)">'+icon("star",19)+'</span> Dia de Sorte</h4>'+
+    '<p class="small dim" style="margin-top:.3rem">Ao parar nesse espaço, o jogador ganha '+fmt(s.diaSortePremio)+
+      ' do banco: pode guardar o prêmio ou apostar na roleta, colocando '+fmt(s.diaSorteApostaNumero)+
+      ' em cada um de dois números. Se um deles sair, ganha '+fmt(s.diaSortePremioMaximo)+
+      ', mas devolve os '+fmt(diaSorteTotalAposta())+' da aposta — líquido de '+fmt(diaSorteLiquido())+
+      '. Se errar, fica sem os '+fmt(diaSorteTotalAposta())+'.</p>'+
+    '<p class="label" style="margin-top:.9rem">Quem parou no Dia de Sorte</p>'+
+    '<div class="chips" style="margin-top:0" aria-label="Quem parou no Dia de Sorte">'+diaChips+'</div>'+
+    '<button type="button" class="btn btn-positive btn-block" style="margin-top:.9rem;padding:1rem" '+
+      'data-action="dia-guardar" '+(diaSorte.girando ? "disabled" : "")+'>'+
+      icon("coins",19)+' Guardar '+fmt(s.diaSortePremio)+(diaJogador ? ' para '+esc(diaJogador.nome) : "")+'</button>'+
+    '<p class="label" style="margin-top:1.1rem">Ou apostar: escolha dois números ('+
+      fmt(s.diaSorteApostaNumero)+' em cada um)</p>'+
+    numeroGridHtml("dia-numero", diaSorte.numeros, "Número da aposta do Dia de Sorte", diaSorte.girando)+
+    '<p class="tiny dim" style="margin-top:.5rem">'+(diaSorte.numeros.length
+      ? 'Números escolhidos: <strong>'+diaSorte.numeros.join(" e ")+'</strong>'+
+        (diaSorte.numeros.length < 2 ? ' — escolha mais um.' : '.')
+      : 'Nenhum número escolhido ainda.')+'</p>'+
+    '<p class="label" style="margin-top:1rem">Número que saiu na roleta</p>'+
+    numeroGridHtml("dia-resultado", diaSorte.resultado ? [diaSorte.resultado] : [],
+      "Número que saiu na roleta do Dia de Sorte", diaSorte.girando)+
+    spinRowHtml(diaSorte, "dia-sortear",
+      "Toque no número que saiu na roleta física ou sorteie aqui no app.")+
+    diaPreview+
+    (diaSorte.error ? '<p class="alert" role="alert" style="margin-top:.8rem">'+esc(diaSorte.error)+'</p>' : "")+
+    '<button type="button" class="btn btn-gold btn-block" style="margin-top:.9rem;padding:1rem" '+
+      'data-action="dia-confirm" '+(diaSorte.girando ? "disabled" : "")+'>'+
+      icon("star",19)+' Confirmar aposta do Dia de Sorte</button>'+
+    resolvidoHtml(diaSorte.resolvido, "dia-novo", "Novo Dia de Sorte")+
+    '</div>';
+
+  return '<section class="card" style="margin-top:1.25rem" aria-label="Sorteios">'+
+    '<h3 class="section-title"><span style="color:var(--gold)">'+icon("dice",20)+'</span> Sorteios</h3>'+
+    '<p class="small dim" style="margin-top:.3rem">Apostas na roleta dos adversários e o Dia de Sorte. '+
+      'Os valores ficam nos Ajustes e tudo entra no histórico, com desfazer.</p>'+
+    '<div style="margin-top:1rem">'+roletaSection+'</div>'+diaSection+
+  '</section>';
+}
+
 // ------------------------------------------------------------------ banco
 function playerChipsHtml(){
   var sel = selected();
@@ -975,8 +1409,9 @@ function bancoHtml(){
   }).join("");
 
   return '<div class="page-head"><h2>'+icon("bank",22)+' Banco</h2>'+
-    '<p>Operando para <strong>'+esc(sel.nome)+'</strong> · saldo '+fmt(sel.saldo)+'.</p></div>'+
+    '<p>Sorteios, ações, promissórias e seguros. Operando para <strong>'+esc(sel.nome)+'</strong> · saldo '+fmt(sel.saldo)+'.</p></div>'+
     playerChipsHtml()+
+    sorteiosHtml()+
 
     '<section class="card" style="margin-top:1.25rem" aria-label="Ações">'+
       '<h3 class="section-title"><span style="color:var(--positive)">'+icon("trend",20)+'</span> Ações</h3>'+
@@ -1242,8 +1677,10 @@ function ajustesHtml(){
     return '<label class="inset row" style="justify-content:space-between">'+
       '<span class="grow"><span style="display:block;font-weight:700;line-height:1.2">'+f[1]+'</span>'+
       (f[2] ? '<span class="tiny dim">'+f[2]+'</span>' : "")+'</span>'+
-      '<span class="money-field" style="width:9.5rem">$ <input type="number" inputmode="numeric" min="0" '+
-        'data-setting="'+f[0]+'" value="'+s[f[0]]+'" aria-label="'+f[1]+'" style="text-align:right"></span>'+
+      '<span class="money-field" style="width:9.5rem">'+(f[3] === "x" ? "" : "$ ")+
+        '<input type="number" inputmode="numeric" min="0" '+
+        'data-setting="'+f[0]+'" value="'+s[f[0]]+'" aria-label="'+f[1]+'" style="text-align:right">'+
+        (f[3] === "x" ? "×" : "")+'</span>'+
     '</label>';
   }).join("");
 
@@ -1657,6 +2094,56 @@ document.addEventListener("click", function(ev){
     case "close-prof": showProf = false; render(); break;
     case "prof-choose": chooseProfissao(id || ""); break;
 
+    /* banco: sorteios */
+    case "sorteio-girador":
+      syncApostaValor(); ensureSorteioState();
+      sorteio.giradorId = id;
+      sorteio.apostas = sorteio.apostas.filter(function(a){ return a.playerId !== id; });
+      sorteio.error = ""; ensureSorteioState(); render(); break;
+    case "sorteio-apostador":
+      syncApostaValor(); sorteio.draftPlayerId = id; sorteio.error = ""; render(); break;
+    case "sorteio-numero":
+      syncApostaValor(); sorteio.draftNumero = Number(el.getAttribute("data-n"));
+      sorteio.error = ""; render(); break;
+    case "sorteio-quick-valor":
+      sorteio.draftValor = el.getAttribute("data-v"); sorteio.error = ""; render(); break;
+    case "sorteio-add": addAposta(); break;
+    case "sorteio-remove-bet":
+      syncApostaValor();
+      sorteio.apostas.splice(Number(el.getAttribute("data-i")), 1);
+      sorteio.error = ""; render(); break;
+    case "sorteio-clear":
+      syncApostaValor(); sorteio.apostas = []; sorteio.error = ""; render(); break;
+    case "sorteio-resultado":
+      syncApostaValor(); sorteio.resultado = Number(el.getAttribute("data-n"));
+      sorteio.error = ""; render(); break;
+    case "sorteio-sortear": syncApostaValor(); sortearNumero("roleta"); break;
+    case "sorteio-confirm": syncApostaValor(); resolveSorteio(); break;
+    case "sorteio-novo": {
+      var giradorAtual = sorteio.giradorId;
+      sorteio = freshSorteio(); sorteio.giradorId = giradorAtual; render(); break;
+    }
+    case "dia-jogador":
+      diaSorte.jogadorId = id; diaSorte.error = ""; render(); break;
+    case "dia-numero": {
+      var nDia = Number(el.getAttribute("data-n"));
+      var posDia = diaSorte.numeros.indexOf(nDia);
+      if (posDia >= 0) diaSorte.numeros.splice(posDia, 1);
+      else if (diaSorte.numeros.length < 2) diaSorte.numeros.push(nDia);
+      else { diaSorte.error = "São só dois números — toque num escolhido para trocar."; render(); break; }
+      diaSorte.numeros.sort(function(a,b){ return a-b; });
+      diaSorte.error = ""; render(); break;
+    }
+    case "dia-resultado":
+      diaSorte.resultado = Number(el.getAttribute("data-n")); diaSorte.error = ""; render(); break;
+    case "dia-sortear": sortearNumero("dia"); break;
+    case "dia-guardar": diaSorteGuardar(); break;
+    case "dia-confirm": diaSorteConfirmar(); break;
+    case "dia-novo": {
+      var diaJogadorAtual = diaSorte.jogadorId;
+      diaSorte = freshDiaSorte(); diaSorte.jogadorId = diaJogadorAtual; render(); break;
+    }
+
     /* banco: ações e bolsa */
     case "acao-comprar": {
       var selA = selected(), preco = game.settings.precoAcao;
@@ -1831,6 +2318,7 @@ document.addEventListener("click", function(ev){
       stopScan();
       game = null; confirmNew = false; sheet = null; showProf = false;
       unknownTag = null; roleta = null; profDraft = null; tab = "mesa";
+      sorteio = freshSorteio(); diaSorte = freshDiaSorte();
       setup = { drafts:[{nome:"",cor:"vermelho",profissaoId:""},{nome:"",cor:"azul",profissaoId:""}],
                 saldo:"10000", salario:"10000", error:"" };
       saveGame(); render(); window.scrollTo(0,0);
