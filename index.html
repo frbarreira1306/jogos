@@ -7,7 +7,11 @@
   2. Add file > Upload files, envie este arquivo como "index.html"
      na raiz do repositório e faça o commit.
   3. Settings > Pages > Deploy from a branch (branch principal, pasta / root).
-  4. Abra no Chrome do Android: https://frbarreira1306.github.io/jogos/
+  4. Atalho/app no Android: publique ao lado do index.html, na raiz,
+     manifest.webmanifest, sw.js, icon-192.png, icon-512.png e
+     apple-touch-icon.png (o logo personalizado). Sem esses arquivos a
+     página funciona igual, só não instala com ícone próprio.
+  5. Abra no Chrome do Android: https://frbarreira1306.github.io/jogos/
      A leitura NFC (Web NFC) só funciona no Chrome do Android, em HTTPS.
   A partida fica salva no navegador do aparelho (localStorage).
 -->
@@ -16,9 +20,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#14532d">
+<meta name="theme-color" content="#22b573">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Maquininha Vida">
 <meta name="description" content="Maquininha NFC para o Jogo da Vida: saldos, profissões, sorteios, ações, empréstimos e seguros, com leitura de tags NFC no Chrome do Android.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%2314532d'/%3E%3Cpath d='M38 32a26 26 0 0 1 0 36M52 24a38 38 0 0 1 0 52M66 16a50 50 0 0 1 0 68' stroke='%23fbbf24' stroke-width='8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Maquininha NFC – Jogo da Vida</title>
 <style>
   :root{
@@ -1442,6 +1452,60 @@ function downloadHtml(){
   toast("Arquivo baixado como index.html: suba para a raiz do repositório jogos no GitHub.");
 }
 
+// ------------------------------------------------------------------ PWA / atalho
+/* Atalho instalável (PWA) a partir do GitHub Pages: manifest.webmanifest,
+   sw.js e os ícones ficam ao lado deste arquivo na raiz do repositório.
+   Sem eles (arquivo único baixado, file://, outro navegador) nada aqui
+   quebra: o service worker só é registrado em HTTPS e qualquer falha é
+   ignorada, e o botão de instalar vira uma instrução curta. */
+var deferredInstallPrompt = null;
+var appInstalled = false;
+var showInstallHelp = false;
+function isStandaloneApp(){
+  return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+         window.navigator.standalone === true;
+}
+function showInstallButton(){
+  return !appInstalled && !isStandaloneApp();
+}
+window.addEventListener("beforeinstallprompt", function(ev){
+  ev.preventDefault();
+  deferredInstallPrompt = ev;
+  showInstallHelp = false;
+  if (!game){ syncSetupFromDom(); render(); }
+});
+window.addEventListener("appinstalled", function(){
+  appInstalled = true;
+  deferredInstallPrompt = null;
+  showInstallHelp = false;
+  if (!game){ syncSetupFromDom(); render(); }
+  toast("Atalho instalado! Agora é só tocar no ícone Maquininha Vida na tela inicial.");
+});
+function installApp(){
+  if (deferredInstallPrompt){
+    var promptEvent = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    /* método do evento de instalação do Chrome (não é diálogo da página) */
+    promptEvent["prompt"]();
+    if (promptEvent.userChoice && promptEvent.userChoice.then){
+      promptEvent.userChoice.then(function(choice){
+        if (choice && choice.outcome === "accepted") appInstalled = true;
+        else showInstallHelp = true;
+        if (!game){ syncSetupFromDom(); render(); }
+      }).catch(function(){});
+    }
+    return;
+  }
+  syncSetupFromDom();
+  showInstallHelp = true;
+  render();
+}
+function registerServiceWorker(){
+  if (!window.isSecureContext || location.protocol !== "https:") return;
+  if (!("serviceWorker" in navigator)) return;
+  try{ navigator.serviceWorker.register("sw.js").catch(function(){}); }catch(e){}
+}
+
 // ------------------------------------------------------------------ ajuda
 function helpHtml(){
   return ''+
@@ -1452,11 +1516,18 @@ function helpHtml(){
       '<li>Toque em <strong>Baixar este arquivo .HTML</strong> aqui embaixo.</li>'+
       '<li>No <strong>github.com</strong>, abra o repositório <strong>jogos</strong> (<code>frbarreira1306/jogos</code>).</li>'+
       '<li><strong>Add file → Upload files</strong>, envie o <code>index.html</code> baixado para a <strong>raiz</strong> do repositório e faça o commit. '+
-        'Se já houver um <code>index.html</code> lá, o upload substitui pelo novo.</li>'+
+        'Se já houver um <code>index.html</code> lá, o upload substitui pelo novo. '+
+        'Mantenha ao lado dele, na raiz, os arquivos do atalho — <code>manifest.webmanifest</code>, '+
+        '<code>sw.js</code>, <code>icon-192.png</code>, <code>icon-512.png</code> e '+
+        '<code>apple-touch-icon.png</code> — é deles que vem o ícone personalizado na tela inicial; '+
+        'sem eles, a maquininha continua funcionando, só não instala como app.</li>'+
       '<li>Em <strong>Settings → Pages</strong>, escolha <em>Deploy from a branch</em> (branch principal, pasta <code>/ (root)</code>) e salve.</li>'+
       '<li>Abra no <strong>Chrome do Android</strong>: '+
         '<code>https://frbarreira1306.github.io/jogos/</code> — '+
-        'é esse endereço HTTPS que libera a leitura NFC. Se quiser, adicione à tela inicial pelo menu do Chrome.</li>'+
+        'é esse endereço HTTPS que libera a leitura NFC. Para virar atalho com ícone próprio, '+
+        'no Chrome toque no menu <strong>⋮</strong> e escolha <strong>Instalar app</strong> '+
+        '(ou <strong>Adicionar à tela inicial</strong>) — na página inicial da maquininha também há o '+
+        'botão <strong>Instalar atalho no celular</strong>.</li>'+
     '</ol>'+
     '<h4>2. Gravar os cartões (uma vez só)</h4>'+
     '<ol>'+
@@ -1563,9 +1634,20 @@ function setupHtml(){
     (setup.error ? '<p class="alert" role="alert" style="margin-top:1rem">'+esc(setup.error)+'</p>' : "")+
     '<button type="button" class="btn btn-felt btn-block" style="margin-top:1.25rem;padding:1.05rem;font-size:1.2rem" '+
       'data-action="setup-start">Começar a partida</button>'+
-    '<p style="text-align:center;margin-top:1.5rem">'+
+    '<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:.4rem 1.4rem;margin-top:1.5rem;text-align:center">'+
+      (showInstallButton()
+        ? '<button type="button" class="small dim" style="font-weight:700;text-decoration:underline;text-underline-offset:3px" '+
+          'data-action="install-app">'+icon("home",15)+' Instalar atalho no celular</button>'
+        : "")+
       '<button type="button" class="small dim" style="font-weight:700;text-decoration:underline;text-underline-offset:3px" '+
-        'data-action="download-html">'+icon("download",15)+' Baixar este arquivo .HTML</button></p>'+
+        'data-action="download-html">'+icon("download",15)+' Baixar este arquivo .HTML</button>'+
+    '</div>'+
+    (showInstallHelp && showInstallButton()
+      ? '<p class="small dim" role="status" style="text-align:center;margin:.7rem auto 0;max-width:26rem">'+
+        'Para criar o atalho: abra esta página no <strong>Chrome</strong>, toque no menu <strong>⋮</strong> e '+
+        'escolha <strong>“Instalar app”</strong> ou <strong>“Adicionar à tela inicial”</strong>. '+
+        'O ícone da Maquininha vai para a tela inicial e abre direto no Chrome.</p>'
+      : "")+
   '</main>';
 }
 function syncSetupFromDom(){
@@ -2642,6 +2724,7 @@ document.addEventListener("click", function(ev){
 
   switch(action){
     case "download-html": downloadHtml(); break;
+    case "install-app": installApp(); break;
 
     /* cadastro */
     case "setup-add":
@@ -3130,6 +3213,7 @@ document.addEventListener("keydown", function(ev){
 });
 
 // ------------------------------------------------------------------ início
+registerServiceWorker();
 render();
 </script>
 </body>
