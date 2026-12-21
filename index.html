@@ -332,7 +332,7 @@ var DEFAULT_PROFISSOES = [
 ];
 
 var DEFAULT_SETTINGS = {
-  saldoInicial:10000, salarioPadrao:10000,
+  saldoInicial:10000, salarioPadrao:12000,
   precoAcao:50000, valorAcaoFinal:120000, bolsaBaixa:60000, bolsaAlta:120000,
   emprestimoValor:20000, promissoriaPagamento:25000, jurosPromissoria:1000,
   seguroCarro:1000, seguroCasa:10000, seguroVida:10000, seguroVidaFinal:8000,
@@ -343,7 +343,7 @@ var DEFAULT_SETTINGS = {
 
 var SETTINGS_FIELDS = [
   ["saldoInicial","Saldo inicial","Para jogadores adicionados depois"],
-  ["salarioPadrao","Salário sem profissão","Manual, até o jogador definir a profissão"],
+  ["salarioPadrao","Salário sem profissão","Assistente Administrativo (Negócios), até definir a profissão — editável"],
   ["precoAcao","Preço de compra da ação",""],
   ["valorAcaoFinal","Valor da ação no acerto / venda padrão",""],
   ["bolsaBaixa","Bolsa 1–3: paga ao banco",""],
@@ -477,7 +477,7 @@ function freshDiaSorte(){
 var profDraft = null;        // rascunho da tabela de profissões nos Ajustes
 var setup = {
   drafts:[{nome:"",cor:"vermelho",profissaoId:""},{nome:"",cor:"azul",profissaoId:""}],
-  saldo:"10000", salario:"10000", error:""
+  saldo:"10000", salario:"12000", error:""
 };
 
 function loadGame(){
@@ -487,6 +487,26 @@ function loadGame(){
     var g = JSON.parse(raw);
     if (!g || !Array.isArray(g.players) || g.players.length < 2 || !g.settings) return null;
     g.settings = Object.assign(clone(DEFAULT_SETTINGS), g.settings);
+    /* Correção do manual: quem está sem profissão (não foi para a faculdade)
+       recebe o salário de Assistente Administrativo (Negócios), $ 12.000.
+       Partidas salvas com o padrão antigo de $ 10.000 são migradas; valores
+       editados para outro número e os saldos não são tocados. */
+    var migrouSalario = false;
+    function migrarSalarioPadrao(core){
+      if (core.settings && core.settings.salarioPadrao === 10000){
+        core.settings.salarioPadrao = 12000; migrouSalario = true;
+      }
+      (core.players || []).forEach(function(pl){
+        if (!pl.profissaoId && !pl.profissaoNome && pl.salario === 10000){
+          pl.salario = 12000; migrouSalario = true;
+        }
+      });
+    }
+    migrarSalarioPadrao(g);
+    if (Array.isArray(g.undoStack)) g.undoStack.forEach(migrarSalarioPadrao);
+    if (migrouSalario){
+      try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(g)); }catch(e){}
+    }
     if (!Array.isArray(g.settings.profissoes) || !g.settings.profissoes.length)
       g.settings.profissoes = clone(DEFAULT_PROFISSOES);
     g.transactions = Array.isArray(g.transactions) ? g.transactions : [];
@@ -552,10 +572,10 @@ function aplicarProfissao(core, playerId, prof){
   if (!p) return;
   p.profissaoId = prof ? prof.id : null;
   p.profissaoNome = prof ? prof.nome : null;
-  if (prof) p.salario = prof.salario;
+  p.salario = prof ? prof.salario : core.settings.salarioPadrao;
   pushTx(core, p, "profissao",
     prof ? "Profissão definida: " + prof.nome + " — salário " + fmt(prof.salario)
-         : "Sem profissão definida — salário manual de " + fmt(p.salario), 0);
+         : "Sem profissão definida — Assistente Administrativo (Negócios), salário de " + fmt(p.salario), 0);
 }
 function selectPlayer(id){
   mutate(function(core){ core.selectedId = id; }, { undo:false });
@@ -1484,7 +1504,7 @@ function profOptions(selectedId, profs){
     }).join("");
     return opts ? '<optgroup label="'+titulo+'">'+opts+'</optgroup>' : "";
   }
-  return '<option value=""'+(!selectedId?" selected":"")+'>Ainda sem profissão (salário manual)</option>'+
+  return '<option value=""'+(!selectedId?" selected":"")+'>Ainda sem profissão — Assistente Administrativo (Negócios)</option>'+
     group("faculdade","Faculdade") + group("negocios","Negócios");
 }
 function setupHtml(){
@@ -1533,7 +1553,9 @@ function setupHtml(){
         'aria-label="Saldo inicial de cada um" value="'+esc(setup.saldo)+'"></span></label></div>'+
       '<div class="card" style="padding:1rem"><label><span class="label">Salário de quem está sem profissão</span>'+
         '<span class="money-field">$ <input type="number" inputmode="numeric" min="0" data-setup-salario '+
-        'aria-label="Salário de quem está sem profissão" value="'+esc(setup.salario)+'"></span></label></div>'+
+        'aria-label="Salário de quem está sem profissão" value="'+esc(setup.salario)+'"></span></label>'+
+        '<p class="tiny dim" style="margin-top:.45rem">Assistente Administrativo (Negócios), pelo manual — '+
+        'editável aqui e nos Ajustes.</p></div>'+
     '</section>'+
     '<p class="tiny dim" style="text-align:center;margin-top:.7rem">Valores clássicos do Jogo da Vida — '+
       'ação '+fmt(DEFAULT_SETTINGS.precoAcao)+', promissória recebe '+fmt(DEFAULT_SETTINGS.emprestimoValor)+
@@ -2209,7 +2231,7 @@ function ajustesHtml(){
               'aria-label="Nome do novo jogador" autocomplete="off">'+
             '<button type="submit" class="btn btn-accent">Adicionar</button></form>'+
           '<p class="tiny dim" style="margin-top:.4rem">Quem entra agora começa com '+fmt(s.saldoInicial)+
-            ' e salário de '+fmt(s.salarioPadrao)+' até definir a profissão.</p>'
+            ' e salário de '+fmt(s.salarioPadrao)+' (Assistente Administrativo — Negócios) até definir a profissão.</p>'
         : "")+
     '</section>';
 
@@ -2517,7 +2539,8 @@ function profModalHtml(){
     '<button type="button" class="prof-option" style="margin-top:1rem" aria-pressed="'+(!sel.profissaoNome)+'" '+
       'data-action="prof-choose" data-id="">'+
       '<span class="grow"><span style="font-weight:700">Ainda sem profissão</span>'+
-      '<span class="tiny dim" style="display:block">Salário manual de '+fmt(sel.salario)+' até definir</span></span>'+
+      '<span class="tiny dim" style="display:block">Assistente Administrativo (Negócios) — salário de '+
+      fmt(game.settings.salarioPadrao)+' até definir a profissão. Editável nos Ajustes.</span></span>'+
       (!sel.profissaoNome ? icon("check",19) : "")+'</button>'+
     group("faculdade","Faculdade","Caminho mais longo, salários maiores. Quem não para em nenhuma profissão fica com o Diploma Universitário.")+
     group("negocios","Negócios","Começa a ganhar mais cedo, com salários menores.")+
@@ -2549,7 +2572,8 @@ function chooseProfissao(profId){
   mutate(function(core){ aplicarProfissao(core, sel.id, prof); });
   toast(prof
     ? sel.nome + " agora é " + prof.nome + " — salário de " + fmt(prof.salario) + " no Dia do Pagamento."
-    : sel.nome + " ficou sem profissão — salário manual de " + fmt(sel.salario) + ".");
+    : sel.nome + " ficou sem profissão — Assistente Administrativo (Negócios), salário de " +
+      fmt(game.settings.salarioPadrao) + ".");
 }
 
 // ------------------------------------------------------------------ render
@@ -2999,7 +3023,7 @@ document.addEventListener("click", function(ev){
       unknownTag = null; roleta = null; profDraft = null; tab = "mesa";
       sorteio = freshSorteio(); diaSorte = freshDiaSorte();
       setup = { drafts:[{nome:"",cor:"vermelho",profissaoId:""},{nome:"",cor:"azul",profissaoId:""}],
-                saldo:"10000", salario:"10000", error:"" };
+                saldo:"10000", salario:"12000", error:"" };
       saveGame(); render(); window.scrollTo(0,0);
       toast("Partida apagada. Cadastre os jogadores para começar outra.");
       break;
@@ -3042,7 +3066,8 @@ document.addEventListener("change", function(ev){
     mutate(function(core){ aplicarProfissao(core, profId, prof); });
     toast(prof
       ? player.nome + " agora é " + prof.nome + " — salário de " + fmt(prof.salario) + "."
-      : player.nome + " ficou sem profissão — salário manual de " + fmt(player.salario) + ".");
+      : player.nome + " ficou sem profissão — Assistente Administrativo (Negócios), salário de " +
+        fmt(game.settings.salarioPadrao) + ".");
   }
 });
 
