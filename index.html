@@ -24,7 +24,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Maquininha Vida">
-<meta name="description" content="Maquininha NFC para o Jogo da Vida: saldos, profissões, casamento, nascimento dos filhos, sorteios, ações, empréstimos e seguros, com leitura de tags NFC no Chrome do Android.">
+<meta name="description" content="Maquininha NFC para o Jogo da Vida: saldos, profissões, casamento, filhos, pedágio da ponte, vingança, cartões de riqueza, sorteios, ações, empréstimos, seguros e o final completo (Milionário, Magnata e Dia do Juízo), com leitura de tags NFC no Chrome do Android.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%2314532d'/%3E%3Cpath d='M38 32a26 26 0 0 1 0 36M52 24a38 38 0 0 1 0 52M66 16a50 50 0 0 1 0 68' stroke='%23fbbf24' stroke-width='8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -355,6 +355,8 @@ var DEFAULT_SETTINGS = {
   presenteCasamentoAlto:2000, presenteCasamentoBaixo:1000,
   limiteApostaRoleta:24000, multiplicadorAposta:10,
   diaSortePremio:20000, diaSorteApostaNumero:10000, diaSortePremioMaximo:300000,
+  pedagioValor:24000, vingancaValor:200000, riquezaLimiar:10000,
+  milionarioBonus:240000, numeroSorteValor:24000,
   profissoes: DEFAULT_PROFISSOES
 };
 
@@ -380,8 +382,28 @@ var SETTINGS_FIELDS = [
   ["multiplicadorAposta","Sorteio: prêmio de quem acerta o número","Vezes o valor apostado naquele número","x"],
   ["diaSortePremio","Dia de Sorte: prêmio para guardar",""],
   ["diaSorteApostaNumero","Dia de Sorte: aposta em cada número","São dois números; ao acertar, o total apostado é devolvido ao banco"],
-  ["diaSortePremioMaximo","Dia de Sorte: prêmio máximo ao acertar","Antes de devolver o total apostado"]
+  ["diaSortePremioMaximo","Dia de Sorte: prêmio máximo ao acertar","Antes de devolver o total apostado"],
+  ["pedagioValor","Pedágio da ponte","Pago ao primeiro que atravessou, por quem entrar na ponte depois"],
+  ["vingancaValor","Vingança: valor exigido","Sem empréstimo para pagar: quem não tiver volta 10 casas"],
+  ["riquezaLimiar","Cartões de riqueza: valor mínimo do lucro/despesa","Lucros: a partir desse valor · Despesa: acima desse valor"],
+  ["milionarioBonus","Bônus do primeiro Milionário","Só o primeiro a chegar ao espaço Milionário recebe"],
+  ["numeroSorteValor","Número da sorte: valor pago ao primeiro Milionário","Cada vez que outro jogador tirar esse número na roleta"]
 ];
+
+var RIQUEZA_TIPOS = [
+  { key:"lucros",  label:"Dividindo os Lucros",
+    nota:"Apresente a quem vai receber o valor mínimo ou mais: ele dá metade do lucro." },
+  { key:"despesa", label:"Dividindo a Despesa",
+    nota:"Apresente quando você for pagar mais que o valor mínimo: o outro paga metade da sua despesa." },
+  { key:"isencao", label:"Cartão de Isenção",
+    nota:"Mostre quando apresentarem um dos outros cartões a você: não paga nem divide nada." },
+  { key:"definir", label:"A definir o tipo",
+    nota:"Cartão recebido sem o tipo registrado — defina o tipo aqui ou nos Ajustes." }
+];
+function riquezaTipoLabel(key){
+  for (var i=0;i<RIQUEZA_TIPOS.length;i++) if (RIQUEZA_TIPOS[i].key===key) return RIQUEZA_TIPOS[i].label;
+  return key;
+}
 
 var CORES = [
   ["vermelho","Vermelho","#dc2626"],["azul","Azul","#2563eb"],
@@ -430,7 +452,12 @@ var ICONS = {
   doc:'<path d="M7 3.5h7L19 8.5v12H7z"/><path d="M14 3.5v5h5M10 13h5M10 16.5h5"/>',
   grad:'<path d="m12 5 10 4.5L12 14 2 9.5z"/><path d="M6.5 11.5V16c0 1.7 2.5 3 5.5 3s5.5-1.3 5.5-3v-4.5M22 9.5V15"/>',
   ticket:'<path d="M4 7h16v3a2.5 2.5 0 0 0 0 5v3H4v-3a2.5 2.5 0 0 0 0-5z"/><path d="M14 7.5v2M14 11v2M14 14.5v2"/>',
-  star:'<path d="m12 4 2.3 4.9 5.2.7-3.8 3.7.9 5.2-4.6-2.5-4.6 2.5.9-5.2L4.5 9.6l5.2-.7z"/>'
+  star:'<path d="m12 4 2.3 4.9 5.2.7-3.8 3.7.9 5.2-4.6-2.5-4.6 2.5.9-5.2L4.5 9.6l5.2-.7z"/>',
+  bridge:'<path d="M3 18h18"/><path d="M5 18v-4M12 18V9M19 18v-4"/><path d="M3 14c3-3.5 6-5 9-5s6 1.5 9 5"/>',
+  zap:'<path d="M13 2.5 4.5 13.5H11L9.5 21.5 19 10h-6.5z"/>',
+  gem:'<path d="m7 4h10l3.5 5L12 20 3.5 9z"/><path d="M3.5 9h17M9.5 4 12 20 14.5 4"/>',
+  crown:'<path d="m4 18-1.2-9L8 13l4-7 4 7 5.2-4L20 18z"/><path d="M4.5 21h15"/>',
+  flag:'<path d="M5 21V4"/><path d="M5 5h12l-2.5 3.5L17 12H5"/>'
 };
 function icon(name, size){
   size = size || 20;
@@ -505,6 +532,32 @@ function conjugePinHtml(p, grande){
   return '<span class="pins" role="img" aria-label="'+esc(conjugeLabel(p))+'">'+
     '<span class="pin pin-'+f+(grande ? " pin-lg" : "")+'" title="'+esc(conjugeLabel(p))+'"></span></span>';
 }
+function riquezaDe(p){
+  var r = (p && p.riqueza) || {};
+  function q(v){ return Math.max(0, Math.floor(Number(v) || 0)); }
+  return { lucros:q(r.lucros), despesa:q(r.despesa), isencao:q(r.isencao), definir:q(r.definir) };
+}
+function riquezaTotal(p){
+  var r = riquezaDe(p);
+  return r.lucros + r.despesa + r.isencao + r.definir;
+}
+function riquezaLabel(p){
+  var r = riquezaDe(p), partes = [];
+  if (r.lucros) partes.push(r.lucros + "× Lucros");
+  if (r.despesa) partes.push(r.despesa + "× Despesa");
+  if (r.isencao) partes.push(r.isencao + "× Isenção");
+  if (r.definir) partes.push(r.definir + " a definir");
+  return partes.length ? partes.join(" · ") : "nenhum cartão de riqueza";
+}
+function ativos(){
+  return game ? game.players.filter(function(p){ return !p.falido; }) : [];
+}
+function donoPedagio(){
+  return game && game.ponteDonoId ? playerById(game.ponteDonoId) : null;
+}
+function primeiroMilionario(){
+  return game && game.primeiroMilionarioId ? playerById(game.primeiroMilionarioId) : null;
+}
 function presenteCasamentoPorJogador(s, n){
   return n <= 3 ? s.presenteCasamentoAlto : n <= 6 ? s.presenteCasamentoBaixo : 0;
 }
@@ -512,6 +565,7 @@ function faixaCasamento(n){
   return n <= 3 ? "1, 2 ou 3" : n <= 6 ? "4, 5 ou 6" : "7, 8, 9 ou 10";
 }
 function patrimonio(p,s){
+  if (p.falido) return 0;
   return p.saldo + (p.temAcao ? s.valorAcaoFinal : 0)
        + (p.seguroVida ? s.seguroVidaFinal : 0)
        + (p.diaJuizoRecebido ? 0 : filhosDe(p).length * (s.valorFilhoJuizo || 0))
@@ -541,6 +595,7 @@ var roleta = null;
 var confirmRemoveId = null;
 var confirmRemoveFilho = null;  // "playerId:indice" na correção dos Ajustes
 var confirmRemoveCasamento = null;  // playerId, idem
+var pendingVoltar = null;  // {atacanteId, vitimaId} — vingança sem saldo, aguardando registrar as 10 casas
 var sorteio = freshSorteio();   // Apostando na Roleta (rascunho, fora da partida salva)
 var diaSorte = freshDiaSorte(); // Dia de Sorte (rascunho)
 var sorteioTimer = null;
@@ -603,7 +658,22 @@ function loadGame(){
         p.casado = !!p.casado;
         p.conjugePino = p.casado && p.conjugePino === "rosa" ? "rosa"
           : p.casado ? "azul" : null;
+        /* Partida antiga: cartões de riqueza zerados (registre os atuais
+           nos Ajustes), ninguém milionário nem falido. Saldos intactos. */
+        p.riqueza = riquezaDe(p);
+        p.milionario = !!p.milionario;
+        p.falido = !!p.falido;
       });
+      var ids = (core.players || []).map(function(p){ return p.id; });
+      core.ponteDonoId = ids.indexOf(core.ponteDonoId) >= 0 ? core.ponteDonoId : null;
+      core.ponteOrdem = Array.isArray(core.ponteOrdem)
+        ? core.ponteOrdem.filter(function(id){ return ids.indexOf(id) >= 0; }) : [];
+      core.primeiroMilionarioId = ids.indexOf(core.primeiroMilionarioId) >= 0
+        ? core.primeiroMilionarioId : null;
+      core.numeroSorte = (core.numeroSorte >= 1 && core.numeroSorte <= 10)
+        ? core.numeroSorte : null;
+      core.magnataId = ids.indexOf(core.magnataId) >= 0 ? core.magnataId : null;
+      core.partidaEncerrada = !!core.partidaEncerrada;
     }
     normalizarJogadores(g);
     g.undoStack.forEach(function(core){
@@ -625,7 +695,12 @@ function saveGame(){
 }
 function coreOf(g){
   return clone({ settings:g.settings, players:g.players, transactions:g.transactions,
-                 selectedId:g.selectedId, startedAt:g.startedAt });
+                 selectedId:g.selectedId, startedAt:g.startedAt,
+                 ponteDonoId:g.ponteDonoId || null, ponteOrdem:g.ponteOrdem || [],
+                 primeiroMilionarioId:g.primeiroMilionarioId || null,
+                 numeroSorte:g.numeroSorte || null,
+                 magnataId:g.magnataId || null,
+                 partidaEncerrada:!!g.partidaEncerrada });
 }
 /* Aplica uma operação registrando o estado anterior para desfazer. */
 function mutate(fn, opts){
@@ -648,7 +723,17 @@ function undo(){
     p.diaJuizoRecebido = !!p.diaJuizoRecebido;
     p.casado = !!p.casado;
     if (!p.casado) p.conjugePino = null;
+    p.riqueza = riquezaDe(p);
+    p.milionario = !!p.milionario;
+    p.falido = !!p.falido;
   });
+  prev.ponteDonoId = prev.ponteDonoId || null;
+  prev.ponteOrdem = Array.isArray(prev.ponteOrdem) ? prev.ponteOrdem : [];
+  prev.primeiroMilionarioId = prev.primeiroMilionarioId || null;
+  prev.numeroSorte = prev.numeroSorte || null;
+  prev.magnataId = prev.magnataId || null;
+  prev.partidaEncerrada = !!prev.partidaEncerrada;
+  pendingVoltar = null;
   game = Object.assign(prev, { undoStack: game.undoStack.slice(0,-1) });
   roleta = null;
   sorteio.resolvido = null; diaSorte.resolvido = null;
@@ -682,10 +767,12 @@ function aplicarProfissao(core, playerId, prof){
    saldos e estado civil juntos. Quem já casou não casa de novo. */
 function executarCasamento(player, pino, n){
   var s = game.settings;
+  if (player.falido)
+    return { error:player.nome + " faliu e está fora do jogo. Aproxime outro cartão ou cancele." };
   if (player.casado)
     return { error:player.nome + " já está casado(a) — o Dia do Casamento é uma vez só. " +
       "Se foi registro errado, corrija o estado civil nos Ajustes. Aproxime outro cartão ou cancele." };
-  var adversarios = game.players.filter(function(p){ return p.id !== player.id; });
+  var adversarios = game.players.filter(function(p){ return p.id !== player.id && !p.falido; });
   var porJogador = presenteCasamentoPorJogador(s, n);
   var total = porJogador * adversarios.length;
   var conjuge = pino === "rosa" ? "esposa (pino rosa)" : "marido (pino azul)";
@@ -707,7 +794,7 @@ function executarCasamento(player, pino, n){
     t.conjugePino = pino;
     if (porJogador > 0){
       core.players.forEach(function(x){
-        if (x.id !== player.id) x.saldo -= porJogador;
+        if (x.id !== player.id && !x.falido) x.saldo -= porJogador;
       });
       t.saldo += total;
     }
@@ -727,7 +814,9 @@ function executarCasamento(player, pino, n){
    histórico; o desfazer (snapshot) reverte saldos e filhos juntos. */
 function executarNascimento(player, pinos){
   var s = game.settings;
-  var adversarios = game.players.filter(function(p){ return p.id !== player.id; });
+  if (player.falido)
+    return { error:player.nome + " faliu e está fora do jogo. Aproxime outro cartão ou cancele." };
+  var adversarios = game.players.filter(function(p){ return p.id !== player.id && !p.falido; });
   var porAdversario = pinos.length * s.presenteFilho;
   var total = porAdversario * adversarios.length;
   var titulo = pinos.length > 1
@@ -748,7 +837,7 @@ function executarNascimento(player, pinos){
     if (!Array.isArray(t.filhos)) t.filhos = [];
     pinos.forEach(function(f){ t.filhos.push(f); });
     core.players.forEach(function(x){
-      if (x.id !== player.id) x.saldo -= porAdversario;
+      if (x.id !== player.id && !x.falido) x.saldo -= porAdversario;
     });
     t.saldo += total;
     pushTx(core, t, "nascimento",
@@ -759,32 +848,366 @@ function executarNascimento(player, pinos){
   return { result:{ nome:player.nome, cor:player.cor, title:titulo, lines:linhas,
                     saldo:player.saldo + total, saldoLabel:"Novo saldo de " + player.nome } };
 }
-/* Dia do Juízo: credita o valor por filho uma única vez e marca como
-   recebido — depois disso o ranking não soma os filhos de novo. */
+/* Dia do Juízo completo: credita o valor por filho uma única vez E quita
+   todas as promissórias abertas na mesma operação, com o líquido no
+   resumo. Quem já fez o Dia do Juízo na versão anterior (só filhos) não
+   recebe os filhos de novo — só quita as promissórias restantes. O
+   desfazer (snapshot) reverte saldo, marca e notas juntos. */
 function executarDiaJuizo(player){
   var s = game.settings;
+  if (player.falido)
+    return { error:player.nome + " faliu e está fora do jogo. Aproxime outro cartão ou cancele." };
   var filhos = filhosDe(player);
-  if (player.diaJuizoRecebido)
-    return { error:player.nome + " já recebeu o Dia do Juízo dos filhos — não credita de novo. " +
+  var creditoFilhos = player.diaJuizoRecebido ? 0 : filhos.length * s.valorFilhoJuizo;
+  var notas = player.promissorias || 0;
+  var debitoNotas = notas * s.promissoriaPagamento;
+  if (player.diaJuizoRecebido && !notas)
+    return { error:player.nome + " já fez o Dia do Juízo completo (filhos creditados e nenhuma promissória aberta) — não credita de novo. " +
       "Aproxime outro cartão ou cancele." };
-  if (!filhos.length)
-    return { error:player.nome + " ainda não tem filhos registrados — nada a creditar no Dia do Juízo. " +
+  if (!creditoFilhos && !notas)
+    return { error:player.nome + " ainda não tem filhos registrados nem promissórias abertas — nada a acertar no Dia do Juízo. " +
       "Registre o nascimento na Mesa ou aproxime outro cartão." };
-  var total = filhos.length * s.valorFilhoJuizo;
+  var liquido = creditoFilhos - debitoNotas;
+  var linhas = [];
+  if (player.diaJuizoRecebido)
+    linhas.push("Os filhos já foram creditados antes — sem crédito novo.");
+  else if (filhos.length)
+    linhas.push(filhosLabel(player) + " × " + fmt(s.valorFilhoJuizo) + " = " + fmt(creditoFilhos) + " de crédito.");
+  else
+    linhas.push("Sem filhos registrados — nenhum crédito de filhos.");
+  if (notas)
+    linhas.push(notas + (notas > 1 ? " promissórias quitadas" : " promissória quitada") +
+      " × " + fmt(s.promissoriaPagamento) + " = - " + fmt(debitoNotas) + ".");
+  else
+    linhas.push("Nenhuma promissória aberta para quitar.");
+  linhas.push("Líquido do Dia do Juízo: " + fmtSigned(liquido) + ".");
   mutate(function(core){
     var t = core.players.filter(function(x){ return x.id === player.id; })[0];
     core.selectedId = player.id;
     t.diaJuizoRecebido = true;
-    t.saldo += total;
+    t.saldo += liquido;
+    t.promissorias = 0;
     pushTx(core, t, "dia-do-juizo",
-      "Dia do Juízo — " + filhos.length + (filhos.length > 1 ? " filhos" : " filho") +
-      " × " + fmt(core.settings.valorFilhoJuizo), total);
+      "Dia do Juízo — " +
+      (creditoFilhos ? filhos.length + (filhos.length > 1 ? " filhos" : " filho") +
+        " × " + fmt(core.settings.valorFilhoJuizo) : "filhos já creditados") +
+      (notas ? "; quitou " + notas + (notas > 1 ? " promissórias" : " promissória") +
+        " × " + fmt(core.settings.promissoriaPagamento) : "; sem promissórias"),
+      liquido);
   });
-  return { result:{ nome:player.nome, cor:player.cor, title:"Dia do Juízo creditado",
-    lines:[player.nome + " recebeu " + fmt(s.valorFilhoJuizo) + " por cada filho: " +
-      filhosLabel(player) + " = " + fmt(total) + ".",
-      "O valor já entrou no saldo — o ranking não soma os filhos de novo."],
-    saldo:player.saldo + total, saldoLabel:"Novo saldo de " + player.nome } };
+  return { result:{ nome:player.nome, cor:player.cor, title:"Dia do Juízo acertado",
+    lines:linhas, saldo:player.saldo + liquido,
+    saldoLabel:"Novo saldo de " + player.nome } };
+}
+
+/* ---------------- ponte / pedágio ---------------- */
+function executarAtravessarPonte(player){
+  if (player.falido)
+    return { error:player.nome + " faliu e está fora do jogo. Aproxime outro cartão ou cancele." };
+  var ordem = game.ponteOrdem || [];
+  var dono = donoPedagio();
+  if (ordem.indexOf(player.id) >= 0)
+    return { error:player.nome + " já atravessou a ponte" +
+      (dono ? " — o dono do pedágio é " + dono.nome : "") +
+      ". Se o registro estiver errado, corrija o dono nos Ajustes. Aproxime outro cartão ou cancele." };
+  var viraDono = !game.ponteDonoId;
+  var posicao = ordem.length + 1;
+  mutate(function(core){
+    var t = core.players.filter(function(x){ return x.id === player.id; })[0];
+    core.selectedId = player.id;
+    if (!Array.isArray(core.ponteOrdem)) core.ponteOrdem = [];
+    core.ponteOrdem.push(player.id);
+    if (!core.ponteDonoId) core.ponteDonoId = player.id;
+    pushTx(core, t, "ponte",
+      viraDono
+        ? "Atravessou a ponte primeiro — virou dono do pedágio (" +
+          fmt(core.settings.pedagioValor) + " de cada jogador que entrar depois)"
+        : "Atravessou a ponte (" + posicao + "º a atravessar)", 0);
+  });
+  return { result:{ nome:player.nome, cor:player.cor,
+    title: viraDono ? "Dono do pedágio!" : "Ponte atravessada",
+    lines: viraDono
+      ? [player.nome + " foi a primeira pessoa a atravessar totalmente a ponte.",
+         "Cada jogador que entrar na ponte depois paga " + fmt(game.settings.pedagioValor) +
+         " de pedágio para " + player.nome + "."]
+      : [player.nome + " foi o " + posicao + "º a atravessar a ponte.",
+         "O dono do pedágio continua sendo " + (dono ? dono.nome : "o primeiro") + "."],
+    saldo:player.saldo, saldoLabel:"Saldo de " + player.nome } };
+}
+function executarPagarPedagio(player){
+  var s = game.settings;
+  var dono = donoPedagio();
+  if (!dono)
+    return { error:"Ainda não há dono do pedágio — ninguém atravessou a ponte. " +
+      "Registre quem atravessou primeiro em “Atravessou a ponte”." };
+  if (player.id === dono.id)
+    return { error:dono.nome + " é o dono do pedágio e não paga pedágio para si mesmo. " +
+      "Aproxime o cartão de quem entrou na ponte." };
+  if (player.falido)
+    return { error:player.nome + " faliu e está fora do jogo. Aproxime outro cartão ou cancele." };
+  if (dono.falido)
+    return { error:dono.nome + ", dono do pedágio, faliu — transfira o pedágio ao segundo que atravessou, nos Ajustes, antes de cobrar." };
+  var valor = s.pedagioValor;
+  mutate(function(core){
+    var de = core.players.filter(function(x){ return x.id === player.id; })[0];
+    var para = core.players.filter(function(x){ return x.id === dono.id; })[0];
+    core.selectedId = player.id;
+    de.saldo -= valor; para.saldo += valor;
+    pushTx(core, de, "pedagio", "Pedágio da ponte para " + para.nome, -valor, para.nome);
+    pushTx(core, para, "pedagio", "Pedágio da ponte de " + de.nome, valor, de.nome);
+  });
+  return { result:{ nome:player.nome, cor:player.cor, title:"Pedágio pago",
+    lines:[player.nome + " entrou na ponte e pagou " + fmt(valor) +
+           " de pedágio para " + dono.nome + ".",
+           dono.nome + " ficou com " + fmt(dono.saldo + valor) + "."],
+    saldo:player.saldo - valor, saldoLabel:"Novo saldo de " + player.nome } };
+}
+
+/* ---------------- vingança ---------------- */
+function executarVinganca(atacante, vitima){
+  var s = game.settings;
+  if (atacante.id === vitima.id)
+    return { error:"A vingança é contra outro jogador. Escolha outra vítima." };
+  if (atacante.falido)
+    return { error:atacante.nome + " faliu e está fora do jogo." };
+  if (vitima.falido)
+    return { error:vitima.nome + " faliu e está fora do jogo — escolha outro jogador para a vingança." };
+  var valor = s.vingancaValor;
+  if (vitima.saldo < valor)
+    return { voltar:{ atacanteId:atacante.id, vitimaId:vitima.id } };
+  mutate(function(core){
+    var de = core.players.filter(function(x){ return x.id === vitima.id; })[0];
+    var para = core.players.filter(function(x){ return x.id === atacante.id; })[0];
+    core.selectedId = atacante.id;
+    de.saldo -= valor; para.saldo += valor;
+    pushTx(core, para, "vinganca", "Vingança: exigiu " + fmt(valor) + " de " + de.nome, valor, de.nome);
+    pushTx(core, de, "vinganca", "Vingança de " + para.nome + ": pagou " + fmt(valor), -valor, para.nome);
+  });
+  return { result:{ nome:atacante.nome, cor:atacante.cor, title:"Vingança cobrada!",
+    lines:[vitima.nome + " pagou " + fmt(valor) + " para " + atacante.nome + ".",
+           vitima.nome + " ficou com " + fmt(vitima.saldo - valor) + "."],
+    saldo:atacante.saldo + valor, saldoLabel:"Novo saldo de " + atacante.nome } };
+}
+function registrarVoltou10(atacante, vitima){
+  var valor = game.settings.vingancaValor;
+  mutate(function(core){
+    var v = core.players.filter(function(x){ return x.id === vitima.id; })[0];
+    core.selectedId = atacante.id;
+    pushTx(core, v, "vinganca",
+      "Vingança de " + atacante.nome + ": não tinha " + fmt(valor) +
+      " (saldo " + fmt(vitima.saldo) + ", sem empréstimo) — voltou 10 casas no tabuleiro",
+      0, atacante.nome);
+  });
+  return { result:{ nome:vitima.nome, cor:vitima.cor, title:"Voltou 10 casas",
+    lines:[vitima.nome + " tinha " + fmt(vitima.saldo) + " e não podia pegar empréstimo " +
+           "para pagar os " + fmt(valor) + " da vingança de " + atacante.nome + ".",
+           "Nenhum dinheiro mudou de mãos: " + vitima.nome +
+           " volta 10 casas no tabuleiro (mova o carro)."],
+    saldo:vitima.saldo, saldoLabel:"Saldo de " + vitima.nome } };
+}
+
+/* ---------------- cartões de riqueza ---------------- */
+function executarRiqueza(apresentador, outro, tipo, valor){
+  var s = game.settings;
+  if (apresentador.id === outro.id)
+    return { error:"O cartão de riqueza é apresentado a outro jogador." };
+  if (apresentador.falido || outro.falido)
+    return { error:"Quem faliu está fora do jogo e não entra nos cartões de riqueza." };
+  if (tipo === "isencao"){
+    /* aqui "apresentador" é quem tentou usar Lucros/Despesa e "outro"
+       é quem apresentou a Isenção */
+    if (!riquezaDe(outro).isencao)
+      return { error:outro.nome + " não tem Cartão de Isenção registrado. " +
+        "Registre os cartões nos Ajustes ou aproxime outro cartão." };
+    mutate(function(core){
+      var d = core.players.filter(function(x){ return x.id === outro.id; })[0];
+      core.selectedId = outro.id;
+      d.riqueza = riquezaDe(d);
+      d.riqueza.isencao -= 1;
+      pushTx(core, d, "riqueza-isencao",
+        "Cartão de Isenção apresentado contra " + apresentador.nome +
+        " — não pagou nem dividiu nada", 0, apresentador.nome);
+    });
+    return { result:{ nome:outro.nome, cor:outro.cor, title:"Isenção apresentada!",
+      lines:[outro.nome + " mostrou o Cartão de Isenção: nenhum dinheiro mudou de mãos.",
+             "A isenção foi consumida (volta ao fim da pilha). O cartão de " +
+             apresentador.nome + " não foi consumido.",
+             outro.nome + " ficou com: " + riquezaLabel(
+               Object.assign({}, outro, { riqueza:Object.assign(riquezaDe(outro),
+                 { isencao:riquezaDe(outro).isencao - 1 }) })) + "."],
+      saldo:outro.saldo, saldoLabel:"Saldo de " + outro.nome } };
+  }
+  var limiar = s.riquezaLimiar;
+  if (tipo === "lucros" && valor < limiar)
+    return { error:"Dividindo os Lucros só vale para lucro de " + fmt(limiar) +
+      " ou mais — o valor informado foi " + fmt(valor) + "." };
+  if (tipo === "despesa" && valor <= limiar)
+    return { error:"Dividindo a Despesa só vale para despesa acima de " + fmt(limiar) +
+      " — o valor informado foi " + fmt(valor) + "." };
+  if (!riquezaDe(apresentador)[tipo])
+    return { error:apresentador.nome + " não tem o cartão " + riquezaTipoLabel(tipo) +
+      " registrado" + (riquezaDe(apresentador).definir
+        ? " (tem " + riquezaDe(apresentador).definir + " a definir o tipo — defina nos Ajustes)"
+        : "") + ". Registre os cartões nos Ajustes ou aproxime outro cartão." };
+  var metade = Math.round(valor / 2);
+  mutate(function(core){
+    var de = core.players.filter(function(x){ return x.id === outro.id; })[0];
+    var para = core.players.filter(function(x){ return x.id === apresentador.id; })[0];
+    core.selectedId = apresentador.id;
+    para.riqueza = riquezaDe(para);
+    para.riqueza[tipo] -= 1;
+    de.saldo -= metade; para.saldo += metade;
+    pushTx(core, para, "riqueza",
+      riquezaTipoLabel(tipo) + ": metade de " + fmt(valor) + " paga por " + de.nome,
+      metade, de.nome);
+    pushTx(core, de, "riqueza",
+      riquezaTipoLabel(tipo) + " de " + para.nome + ": pagou metade de " + fmt(valor),
+      -metade, para.nome);
+  });
+  return { result:{ nome:apresentador.nome, cor:apresentador.cor,
+    title:riquezaTipoLabel(tipo) + " usado",
+    lines:[tipo === "lucros"
+        ? outro.nome + " ia receber " + fmt(valor) + " de lucro e deu metade (" +
+          fmt(metade) + ") para " + apresentador.nome + "."
+        : apresentador.nome + " ia pagar " + fmt(valor) + " de despesa e " + outro.nome +
+          " pagou metade (" + fmt(metade) + ").",
+      outro.nome + " ficou com " + fmt(outro.saldo - metade) + ".",
+      "O cartão usado volta ao fim da pilha."],
+    saldo:apresentador.saldo + metade, saldoLabel:"Novo saldo de " + apresentador.nome } };
+}
+
+/* ---------------- final: milionário / número da sorte / magnata ---------------- */
+function executarMilionario(player, n){
+  var s = game.settings;
+  if (player.falido)
+    return { error:player.nome + " faliu e está fora do jogo. Aproxime outro cartão ou cancele." };
+  if (player.milionario)
+    return { error:player.nome + " já foi registrado como Milionário. Aproxime outro cartão ou cancele." };
+  var primeiro = !game.primeiroMilionarioId;
+  if (primeiro && !(n >= 1 && n <= 10))
+    return { error:"O primeiro Milionário gira a roleta para definir o número da sorte — informe o número ou sorteie no app." };
+  var bonus = primeiro ? s.milionarioBonus : 0;
+  mutate(function(core){
+    var t = core.players.filter(function(x){ return x.id === player.id; })[0];
+    core.selectedId = player.id;
+    t.milionario = true;
+    if (primeiro){
+      core.primeiroMilionarioId = player.id;
+      core.numeroSorte = n;
+      t.saldo += bonus;
+    }
+    pushTx(core, t, "milionario",
+      primeiro
+        ? "Primeiro Milionário! Bônus de " + fmt(bonus) + " e número da sorte " + n
+        : "Chegou ao espaço Milionário (sem bônus — o primeiro já foi registrado)",
+      bonus);
+  });
+  return { result:{ nome:player.nome, cor:player.cor,
+    title: primeiro ? "Primeiro Milionário!" : "Milionário registrado",
+    lines: primeiro
+      ? [player.nome + " chegou primeiro ao espaço Milionário e recebeu o bônus de " + fmt(bonus) + ".",
+         "Número da sorte: " + n + ". Toda vez que outro jogador tirar " + n +
+         " na roleta, paga " + fmt(s.numeroSorteValor) + " para " + player.nome + "."]
+      : [player.nome + " chegou ao espaço Milionário.",
+         "Sem bônus nem número da sorte — esses são só do primeiro."],
+    saldo:player.saldo + bonus, saldoLabel:"Novo saldo de " + player.nome } };
+}
+function executarNumeroSorte(player){
+  var s = game.settings;
+  var primeiro = primeiroMilionario();
+  if (!primeiro || !game.numeroSorte)
+    return { error:"Ainda não há primeiro Milionário com número da sorte. " +
+      "Registre quem chegou ao espaço Milionário na seção Final." };
+  if (player.id === primeiro.id)
+    return { error:primeiro.nome + " é o dono do número da sorte " + game.numeroSorte +
+      " e não paga para si mesmo. Aproxime o cartão de quem tirou o número." };
+  if (player.falido)
+    return { error:player.nome + " faliu e está fora do jogo. Aproxime outro cartão ou cancele." };
+  if (primeiro.falido)
+    return { error:primeiro.nome + ", primeiro Milionário, faliu — o número da sorte não cobra mais." };
+  var valor = s.numeroSorteValor;
+  mutate(function(core){
+    var de = core.players.filter(function(x){ return x.id === player.id; })[0];
+    var para = core.players.filter(function(x){ return x.id === primeiro.id; })[0];
+    core.selectedId = player.id;
+    de.saldo -= valor; para.saldo += valor;
+    pushTx(core, de, "numero-da-sorte",
+      "Tirou o número da sorte " + core.numeroSorte + " de " + para.nome +
+      " — pagou " + fmt(valor), -valor, para.nome);
+    pushTx(core, para, "numero-da-sorte",
+      "Número da sorte " + core.numeroSorte + " tirado por " + de.nome +
+      " — recebeu " + fmt(valor), valor, de.nome);
+  });
+  return { result:{ nome:player.nome, cor:player.cor, title:"Número da sorte!",
+    lines:[player.nome + " tirou o " + game.numeroSorte + ", número da sorte de " +
+           primeiro.nome + ", e pagou " + fmt(valor) + " para ele.",
+           primeiro.nome + " ficou com " + fmt(primeiro.saldo + valor) + "."],
+    saldo:player.saldo - valor, saldoLabel:"Novo saldo de " + player.nome } };
+}
+function executarMagnata(player, escolhido, resultado){
+  if (game.magnataId){
+    var vencedor = playerById(game.magnataId);
+    return { error:"A partida já foi encerrada: " + (vencedor ? vencedor.nome : "o Magnata") +
+      " acertou no Magnata e venceu. Desfaça no Histórico se foi registro errado." };
+  }
+  if (player.falido)
+    return { error:player.nome + " faliu e está fora do jogo. Aproxime outro cartão ou cancele." };
+  if (!(escolhido >= 1 && escolhido <= 10) || !(resultado >= 1 && resultado <= 10))
+    return { error:"Escolha o número da aposta e informe o resultado da roleta (ou sorteie no app)." };
+  if (escolhido === resultado){
+    mutate(function(core){
+      var t = core.players.filter(function(x){ return x.id === player.id; })[0];
+      core.selectedId = player.id;
+      core.magnataId = player.id;
+      core.partidaEncerrada = true;
+      pushTx(core, t, "magnata",
+        "Magnata: apostou no " + escolhido + ", saiu " + resultado +
+        " — acertou, venceu e encerrou a partida!", 0);
+    });
+    return { result:{ nome:player.nome, cor:player.cor, title:"Magnata vencedor!",
+      lines:[player.nome + " apostou no número " + escolhido + " e a roleta parou no " +
+             resultado + ": acertou!",
+             "Partida encerrada com " + player.nome + " como Magnata vencedor — " +
+             "veja o destaque no Ranking."],
+      saldo:player.saldo, saldoLabel:"Saldo final de " + player.nome } };
+  }
+  var saldoAntes = player.saldo;
+  var eraDono = game.ponteDonoId === player.id;
+  var proximoDono = null;
+  if (eraDono){
+    var ordem = game.ponteOrdem || [];
+    for (var i=0;i<ordem.length;i++){
+      var cand = playerById(ordem[i]);
+      if (cand && cand.id !== player.id && !cand.falido){ proximoDono = cand; break; }
+    }
+  }
+  mutate(function(core){
+    var t = core.players.filter(function(x){ return x.id === player.id; })[0];
+    core.selectedId = player.id;
+    t.saldo = 0;
+    t.temAcao = false;
+    t.seguroCarro = false; t.seguroCasa = false; t.seguroVida = false;
+    t.promissorias = 0;
+    t.riqueza = { lucros:0, despesa:0, isencao:0, definir:0 };
+    t.falido = true;
+    if (core.ponteDonoId === player.id)
+      core.ponteDonoId = proximoDono ? proximoDono.id : null;
+    pushTx(core, t, "magnata",
+      "Magnata: apostou no " + escolhido + ", saiu " + resultado +
+      " — errou, o banqueiro recolheu tudo (" + fmt(saldoAntes) +
+      ", ação, seguros e cartões) e " + player.nome + " faliu",
+      -saldoAntes);
+  });
+  var linhasM = [player.nome + " apostou no número " + escolhido +
+      " e a roleta parou no " + resultado + ": errou.",
+    "O banqueiro recolheu tudo: saldo de " + fmt(saldoAntes) +
+      ", ação, seguros e cartões de riqueza. " + player.nome + " está falido e fora do jogo."];
+  if (eraDono)
+    linhasM.push(proximoDono
+      ? "O pedágio da ponte passou para " + proximoDono.nome + ", o segundo a atravessar."
+      : "Ninguém mais atravessou a ponte: o pedágio ficou sem dono.");
+  return { result:{ nome:player.nome, cor:player.cor, title:"Magnata: faliu",
+    lines:linhasM, saldo:0, saldoLabel:"Saldo de " + player.nome } };
 }
 function selectPlayer(id){
   mutate(function(core){ core.selectedId = id; }, { undo:false });
@@ -799,16 +1222,18 @@ function playerById(id){
 }
 function ensureSorteioState(){
   if (!game) return;
-  if (!playerById(sorteio.giradorId)) sorteio.giradorId = selected().id;
+  var vivos = ativos();
+  function vivo(id){ var q = playerById(id); return q && !q.falido ? q : null; }
+  if (!vivo(sorteio.giradorId)) sorteio.giradorId = vivos.length ? vivos[0].id : null;
   sorteio.apostas = sorteio.apostas.filter(function(a){
-    return playerById(a.playerId) && a.playerId !== sorteio.giradorId;
+    return vivo(a.playerId) && a.playerId !== sorteio.giradorId;
   });
-  var draft = playerById(sorteio.draftPlayerId);
+  var draft = vivo(sorteio.draftPlayerId);
   if (!draft || draft.id === sorteio.giradorId){
-    var others = game.players.filter(function(p){ return p.id !== sorteio.giradorId; });
+    var others = vivos.filter(function(p){ return p.id !== sorteio.giradorId; });
     sorteio.draftPlayerId = others.length ? others[0].id : null;
   }
-  if (!playerById(diaSorte.jogadorId)) diaSorte.jogadorId = selected().id;
+  if (!vivo(diaSorte.jogadorId)) diaSorte.jogadorId = vivos.length ? vivos[0].id : null;
   diaSorte.numeros = diaSorte.numeros.filter(function(n,i,arr){
     return n >= 1 && n <= 10 && arr.indexOf(n) === i;
   }).slice(0,2);
@@ -831,6 +1256,7 @@ function addAposta(){
   var valor = Math.round(Number(sorteio.draftValor));
   function fail(msg){ sorteio.error = msg; render(); }
   if (!apostador) return fail("Escolha quem vai apostar.");
+  if (apostador.falido) return fail(apostador.nome + " faliu e está fora do jogo.");
   if (apostador.id === sorteio.giradorId)
     return fail(apostador.nome + " vai girar a roleta e não aposta nesta rodada (só no Dia de Sorte).");
   if (!sorteio.draftNumero) return fail("Escolha o número da aposta, de 1 a 10.");
@@ -1186,10 +1612,11 @@ function armCardTimer(){
     }
   }, 60000);
 }
+var DOIS_CARTOES = ["transferir","vinganca","riqueza"];
 function startCardWait(kind, payload){
   syncApostaValor();
   cardWait = { kind:kind, payload:payload || {},
-               stage: kind === "transferir" ? "origem" : null,
+               stage: DOIS_CARTOES.indexOf(kind) >= 0 ? "origem" : null,
                originId:null, manual:false, unknown:null, error:"",
                wasScanning:scanning, returnSheet:sheet };
   sheet = null; showProf = false;
@@ -1228,7 +1655,9 @@ function cardWaitInfo(cw){
         : "Depois, a tela pede o cartão de quem recebe." + (p.desc ? " · " + p.desc : "") };
     case "pagamento": return { title:"Dia do Pagamento", amount:"",
       detail:"Entra o salário da profissão de quem encostar o cartão" +
-        (p.cobrarJuros ? ", menos " + fmt(s.jurosPromissoria) + " de juros por promissória aberta." : ", sem cobrar juros das promissórias.") };
+        (p.cobrarJuros ? ", menos " + fmt(s.jurosPromissoria) + " de juros por promissória aberta." : ", sem cobrar juros das promissórias.") +
+        (p.ganharRiqueza ? " Parou exatamente na casa: ganha 1 cartão de riqueza (" +
+          riquezaTipoLabel(p.ganharRiqueza).toLowerCase() + ")." : "") };
     case "venderAcao": return { title:"Vender ação", amount:fmt(p.amount),
       detail:"Quem encostar o cartão vende a ação por esse valor." };
     case "indenizacao": return { title:"Indenização", amount:fmt(p.amount),
@@ -1264,7 +1693,7 @@ function cardWaitInfo(cw){
     }
     case "casamento": {
       var porJog = presenteCasamentoPorJogador(s, p.n);
-      var totalCas = porJog * (game.players.length - 1);
+      var totalCas = porJog * Math.max(0, ativos().length - 1);
       return { title:"Dia do Casamento",
         amount: porJog > 0 ? fmt(totalCas) : "Sem presentes",
         instruction:"Aproxime o cartão de quem casou",
@@ -1276,17 +1705,91 @@ function cardWaitInfo(cw){
     }
     case "filho": {
       var porAdv = p.pinos.length * s.presenteFilho;
-      var totalPresentes = porAdv * (game.players.length - 1);
+      var totalPresentes = porAdv * Math.max(0, ativos().length - 1);
       return { title: p.pinos.length > 1 ? "Nasceram gêmeos" : "Nasceu um filho",
         amount:fmt(totalPresentes),
         instruction:"Aproxime o cartão de quem teve o filho",
         detail:"Entra no carro " + descricaoPinos(p.pinos) + ". Cada adversário paga " +
           fmt(porAdv) + " de presente — " + fmt(totalPresentes) + " no total para quem encostar o cartão." };
     }
-    case "juizo": return { title:"Dia do Juízo", amount:fmt(s.valorFilhoJuizo) + " por filho",
+    case "juizo": return { title:"Dia do Juízo",
+      amount:fmt(s.valorFilhoJuizo) + " por filho",
       instruction:"Aproxime o cartão de quem chegou ao Dia do Juízo",
-      detail:"Credita " + fmt(s.valorFilhoJuizo) + " por cada filho registrado, uma única vez. " +
-        "Depois, o ranking não soma os filhos de novo." };
+      detail:"Credita " + fmt(s.valorFilhoJuizo) + " por cada filho (uma única vez) e quita " +
+        "todas as promissórias abertas a " + fmt(s.promissoriaPagamento) + " cada, na mesma operação." };
+    case "ponte-atravessar": {
+      var donoP = donoPedagio();
+      return { title:"Atravessou a ponte", amount:"",
+        instruction:"Aproxime o cartão de quem atravessou a ponte",
+        detail: donoP
+          ? "O dono do pedágio é " + donoP.nome + ". Quem atravessa agora fica registrado na ordem da ponte."
+          : "Quem encostar o cartão é o primeiro a atravessar e vira dono do pedágio: " +
+            fmt(s.pedagioValor) + " de cada jogador que entrar na ponte depois." };
+    }
+    case "ponte-pagar": {
+      var donoPP = donoPedagio();
+      return { title:"Pagar pedágio", amount:fmt(s.pedagioValor),
+        instruction:"Aproxime o cartão de quem entrou na ponte",
+        detail: donoPP
+          ? "Quem encostar o cartão paga " + fmt(s.pedagioValor) + " de pedágio para " + donoPP.nome + "."
+          : "Ainda não há dono do pedágio — registre quem atravessou a ponte primeiro." };
+    }
+    case "vinganca": return { title:"Vingança", amount:fmt(s.vingancaValor),
+      instruction: cw.stage === "destino"
+        ? "Agora aproxime o cartão de quem vai pagar a vingança"
+        : "Aproxime o cartão de quem caiu na Vingança",
+      detail: cw.stage === "destino"
+        ? "Retire o primeiro cartão e encoste o do jogador escolhido. Se ele não tiver " +
+          fmt(s.vingancaValor) + " (sem empréstimo), volta 10 casas."
+        : "Depois, a tela pede o cartão do jogador escolhido para pagar " + fmt(s.vingancaValor) + "." };
+    case "riqueza": {
+      var metadeR = Math.round((p.valor || 0) / 2);
+      if (p.tipo === "isencao")
+        return { title:"Cartão de Isenção", amount:"$ 0",
+          instruction: cw.stage === "destino"
+            ? "Agora aproxime o cartão de quem apresentou a Isenção"
+            : "Aproxime o cartão de quem tentou usar Lucros/Despesa",
+          detail: cw.stage === "destino"
+            ? "A isenção dele é consumida e nenhum dinheiro muda de mãos."
+            : "Depois, a tela pede o cartão de quem apresentou a Isenção." };
+      return { title:riquezaTipoLabel(p.tipo), amount:fmt(metadeR),
+        instruction: cw.stage === "destino"
+          ? "Agora aproxime o cartão do outro jogador"
+          : "Aproxime o cartão de quem apresenta o cartão",
+        detail: cw.stage === "destino"
+          ? "Retire o primeiro cartão e encoste o do outro jogador: ele paga metade de " +
+            fmt(p.valor || 0) + " (" + fmt(metadeR) + ")."
+          : (p.tipo === "lucros"
+              ? "Lucro de " + fmt(p.valor || 0) + ": o outro jogador dá metade (" + fmt(metadeR) + ")."
+              : "Despesa de " + fmt(p.valor || 0) + ": o outro jogador paga metade (" + fmt(metadeR) + ").") +
+            " Depois, a tela pede o cartão dele." };
+    }
+    case "milionario": {
+      var primeiroM = primeiroMilionario();
+      return { title:"Espaço Milionário",
+        amount: primeiroM ? "" : "+ " + fmt(s.milionarioBonus),
+        instruction:"Aproxime o cartão de quem chegou ao Milionário",
+        detail: primeiroM
+          ? "O primeiro Milionário já é " + primeiroM.nome + " (número da sorte " +
+            game.numeroSorte + "). Quem encostar o cartão é registrado sem bônus."
+          : "Quem encostar o cartão é o primeiro Milionário: recebe o bônus de " +
+            fmt(s.milionarioBonus) + " e o número da sorte " + p.n + "." };
+    }
+    case "numero-sorte": {
+      var primeiroN = primeiroMilionario();
+      return { title:"Número da sorte", amount:fmt(s.numeroSorteValor),
+        instruction:"Aproxime o cartão de quem tirou o número da sorte",
+        detail: primeiroN
+          ? "Saiu o " + game.numeroSorte + ", número da sorte de " + primeiroN.nome +
+            ": quem encostar o cartão paga " + fmt(s.numeroSorteValor) + " para ele."
+          : "Ainda não há primeiro Milionário com número da sorte." };
+    }
+    case "magnata": return { title:"Magnata — arriscar tudo", amount:"",
+      instruction:"Aproxime o cartão de quem arrisca tudo no Magnata",
+      detail:"Apostou no número " + p.escolhido + " e a roleta parou no " + p.resultado + ": " +
+        (p.escolhido === p.resultado
+          ? "acertou — vence e encerra a partida."
+          : "errou — o banqueiro recolhe tudo e ele faliu.") };
     case "prof": return { title:"Profissão", amount:"",
       detail:"Aproxime o cartão de quem vai definir ou trocar de profissão." };
     case "sorteio-girador": return { title:"Apostando na Roleta", amount:"",
@@ -1316,6 +1819,8 @@ function executeCardOp(cw, player){
     });
   }
   var sg = p.seguro ? SEGUROS.filter(function(x){ return x.key === p.seguro; })[0] : null;
+  if (player.falido && cw.kind !== "prof")
+    return err(nome + " faliu e está fora do jogo. Aproxime outro cartão ou cancele.");
 
   switch(cw.kind){
     case "receber": {
@@ -1359,10 +1864,19 @@ function executeCardOp(cw, player){
         var j = p.cobrarJuros ? t.promissorias * core.settings.jurosPromissoria : 0;
         if (j > 0){ t.saldo -= j;
           pushTx(core, t, "juros", "Juros das promissórias (" + t.promissorias + ")", -j); }
+        if (p.ganharRiqueza){
+          t.riqueza = riquezaDe(t);
+          t.riqueza[p.ganharRiqueza] += 1;
+          pushTx(core, t, "riqueza-ganho",
+            "Parou exatamente no Dia do Pagamento — ganhou 1 cartão de riqueza (" +
+            riquezaTipoLabel(p.ganharRiqueza).toLowerCase() + ")", 0);
+        }
       });
       return done("Dia do Pagamento confirmado",
         [nome + " recebeu o salário de " + fmt(player.salario) +
-         (juros ? " e pagou " + fmt(juros) + " de juros das promissórias" : "")], novoD);
+         (juros ? " e pagou " + fmt(juros) + " de juros das promissórias" : "") +
+         (p.ganharRiqueza ? ". Parou exatamente na casa e ganhou 1 cartão de riqueza (" +
+           riquezaTipoLabel(p.ganharRiqueza).toLowerCase() + ")" : "")], novoD);
     }
     case "venderAcao": {
       if (!player.temAcao)
@@ -1513,6 +2027,26 @@ function executeCardOp(cw, player){
       return executarNascimento(player, p.pinos.slice());
     case "juizo":
       return executarDiaJuizo(player);
+    case "ponte-atravessar":
+      return executarAtravessarPonte(player);
+    case "ponte-pagar":
+      return executarPagarPedagio(player);
+    case "vinganca": {
+      var atacante = playerById(cw.originId);
+      if (!atacante) return err("Não identifiquei quem caiu na Vingança. Cancele e comece de novo.");
+      return executarVinganca(atacante, player);
+    }
+    case "riqueza": {
+      var apresentador = playerById(cw.originId);
+      if (!apresentador) return err("Não identifiquei quem apresenta o cartão. Cancele e comece de novo.");
+      return executarRiqueza(apresentador, player, p.tipo, p.valor);
+    }
+    case "milionario":
+      return executarMilionario(player, p.n);
+    case "numero-sorte":
+      return executarNumeroSorte(player);
+    case "magnata":
+      return executarMagnata(player, p.escolhido, p.resultado);
     case "prof":
       selectPlayer(player.id);
       showProf = true;
@@ -1539,7 +2073,14 @@ function executeCardOp(cw, player){
 function identifyForOperation(player, tagId){
   if (!cardWait || !player) return;
   var cw = cardWait;
-  if (cw.kind === "transferir" && cw.stage === "origem"){
+  if (DOIS_CARTOES.indexOf(cw.kind) >= 0 && cw.stage === "origem"){
+    if (player.falido){
+      cw.error = player.nome + " faliu e está fora do jogo. Aproxime outro cartão ou cancele.";
+      cw.unknown = null; cw.manual = false;
+      if (tagId) ignoreTag = { tagId:tagId, until:Date.now() + 2500 };
+      render();
+      return;
+    }
     cw.originId = player.id;
     cw.stage = "destino";
     cw.manual = false; cw.unknown = null; cw.error = "";
@@ -1547,8 +2088,12 @@ function identifyForOperation(player, tagId){
     render(); armCardTimer();
     return;
   }
-  if (cw.kind === "transferir" && cw.originId === player.id){
-    cw.error = "Esse é o cartão de quem paga. Aproxime o cartão de outra pessoa para receber.";
+  if (DOIS_CARTOES.indexOf(cw.kind) >= 0 && cw.originId === player.id){
+    cw.error = cw.kind === "transferir"
+      ? "Esse é o cartão de quem paga. Aproxime o cartão de outra pessoa para receber."
+      : cw.kind === "vinganca"
+      ? "Esse é o cartão de quem caiu na Vingança. Aproxime o cartão do jogador escolhido para pagar."
+      : "Esse é o cartão de quem apresenta. Aproxime o cartão do outro jogador.";
     cw.unknown = null; cw.manual = false;
     if (tagId) ignoreTag = { tagId:tagId, until:Date.now() + 2500 };
     render();
@@ -1564,6 +2109,7 @@ function identifyForOperation(player, tagId){
   }
   if (tagId) ignoreTag = { tagId:tagId, until:Date.now() + 2000 };
   finishCardWait();
+  if (outcome.voltar) pendingVoltar = outcome.voltar;
   if (outcome.result) opResult = outcome.result;
   render();
   if (outcome.toast) toast(outcome.toast);
@@ -1579,7 +2125,10 @@ function manualPlayersHtml(action, excludeId){
           '<span class="tiny dim" style="display:block;font-weight:600">'+esc(profLabel(p))+
           ' · saldo '+fmt(p.saldo)+
           (p.casado ? ' · casado(a)' : "")+
-          (filhosDe(p).length ? ' · '+esc(filhosLabel(p)) : "")+'</span></span>'+
+          (filhosDe(p).length ? ' · '+esc(filhosLabel(p)) : "")+
+          (riquezaTotal(p) ? ' · riqueza: '+esc(riquezaLabel(p)) : "")+
+          (p.milionario ? ' · Milionário' : "")+
+          (p.falido ? ' · FALIDO' : "")+'</span></span>'+
         (p.casado ? conjugePinHtml(p) : "")+
         (filhosDe(p).length ? pinsHtml(p) : "")+
         (p.tagId ? '<span style="color:var(--gold)">'+icon("nfc",16)+'</span>' : "")+
@@ -1595,15 +2144,18 @@ function cardWaitHtml(){
     '<h2 style="justify-content:center;font-size:1.45rem">'+
       esc(info.instruction || "Aproxime o cartão do jogador")+'</h2>'+
     (info.amount ? '<p class="wait-amount">'+esc(info.amount)+'</p>' : "")+
-    (cw.kind === "transferir" && cw.stage === "destino" && origem
-      ? '<p class="small" style="margin-top:.5rem;font-weight:700">De '+
+    (DOIS_CARTOES.indexOf(cw.kind) >= 0 && cw.stage === "destino" && origem
+      ? '<p class="small" style="margin-top:.5rem;font-weight:700">'+
+        (cw.kind === "transferir" ? 'De ' : cw.kind === "vinganca" ? 'Vingança de ' : 'Cartão de ')+
         '<span class="dot" style="background:'+corHex(origem.cor)+';width:.8rem;height:.8rem"></span> '+
         esc(origem.nome)+' · saldo '+fmt(origem.saldo)+'</p>' : "")+
     (info.detail ? '<p class="small dim" style="margin-top:.5rem">'+esc(info.detail)+'</p>' : "")+
-    (cw.kind === "transferir"
+    (DOIS_CARTOES.indexOf(cw.kind) >= 0
       ? '<div class="stage-dots" aria-hidden="true"><span class="on"></span>'+
         '<span class="'+(cw.stage === "destino" ? "on" : "")+'"></span></div>'+
-        '<p class="tiny dim" style="margin-top:.4rem">Etapa '+(cw.stage === "destino" ? "2 de 2 — quem recebe" : "1 de 2 — quem paga")+'</p>'
+        '<p class="tiny dim" style="margin-top:.4rem">Etapa '+(cw.stage === "destino"
+          ? "2 de 2 — " + (cw.kind === "transferir" ? "quem recebe" : cw.kind === "vinganca" ? "quem paga a vingança" : "o outro jogador")
+          : "1 de 2 — " + (cw.kind === "transferir" ? "quem paga" : cw.kind === "vinganca" ? "quem caiu na Vingança" : "quem apresenta"))+'</p>'
       : "");
 
   var body;
@@ -1616,7 +2168,7 @@ function cardWaitHtml(){
           ', que ainda não é de nenhum jogador. A operação <strong>não</strong> foi executada. '+
           'Vincular este cartão a quem, e continuar?</p></div>'+
       manualPlayersHtml("card-unknown-bind",
-        cw.kind === "transferir" && cw.stage === "destino" ? cw.originId : null)+
+        DOIS_CARTOES.indexOf(cw.kind) >= 0 && cw.stage === "destino" ? cw.originId : null)+
       '<button type="button" class="btn btn-plain btn-block" style="margin-top:.9rem" '+
         'data-action="card-unknown-dismiss">Tentar outro cartão</button>';
   } else {
@@ -1631,7 +2183,7 @@ function cardWaitHtml(){
       (cw.manual
         ? '<p class="small dim" style="margin-top:1rem;font-weight:700">Selecionar manualmente:</p>'+
           manualPlayersHtml("card-manual-player",
-            cw.kind === "transferir" && cw.stage === "destino" ? cw.originId : null)
+            DOIS_CARTOES.indexOf(cw.kind) >= 0 && cw.stage === "destino" ? cw.originId : null)
         : "")+
       '<button type="button" class="btn btn-plain btn-block" style="margin-top:.9rem" '+
         'data-action="card-manual-toggle">'+
@@ -1664,6 +2216,27 @@ function opResultHtml(){
         (game.undoStack.length ? "" : "disabled")+'>'+icon("undo",17)+' Desfazer</button>'+
       '<button type="button" class="btn btn-felt" data-action="result-close">Concluir</button>'+
     '</div></div></div>';
+}
+
+function pendingVoltarHtml(){
+  var atacante = playerById(pendingVoltar.atacanteId);
+  var vitima = playerById(pendingVoltar.vitimaId);
+  if (!atacante || !vitima) return "";
+  var valor = game.settings.vingancaValor;
+  return '<div class="overlay" data-action="overlay-close"><div class="sheet card-wait" role="dialog" '+
+    'aria-modal="true" aria-label="Vingança: voltar 10 casas" data-stop>'+
+    '<div class="result-check" style="background:var(--danger)">'+icon("zap",32)+'</div>'+
+    '<h2 style="justify-content:center;margin-top:.9rem">Não tem como pagar a vingança</h2>'+
+    '<p class="small dim" style="margin-top:.5rem;font-weight:600">'+esc(vitima.nome)+
+      ' tem '+fmt(vitima.saldo)+' e a vingança de '+esc(atacante.nome)+' é de '+fmt(valor)+
+      '. Pelas regras, é proibido pegar empréstimo para pagar a vingança — nem parte dela.</p>'+
+    '<p class="small" style="margin-top:.6rem;font-weight:800">Então '+esc(vitima.nome)+
+      ' volta 10 casas no tabuleiro, sem mover dinheiro.</p>'+
+    '<button type="button" class="btn btn-danger btn-block" style="margin-top:1.1rem;padding:1rem" '+
+      'data-action="voltar-confirm">Registrar: '+esc(vitima.nome)+' voltou 10 casas</button>'+
+    '<button type="button" class="btn btn-plain btn-block" style="margin-top:.6rem" '+
+      'data-action="voltar-cancel">Cancelar (não registrar nada)</button>'+
+  '</div></div>';
 }
 
 // ------------------------------------------------------------------ download
@@ -1781,6 +2354,27 @@ function helpHtml(){
         'jogador e, no <strong>Dia do Juízo</strong>, a operação credita '+fmt(DEFAULT_SETTINGS.valorFilhoJuizo)+
         ' por filho uma única vez — o ranking já conta esse valor no patrimônio enquanto não for creditado. '+
         'Pino registrado errado se corrige nos Ajustes, na ficha do jogador.</li>'+
+      '<li>Na <strong>Mesa</strong>, a seção <strong>Ponte &amp; Vingança</strong>: <strong>Atravessou a ponte</strong> '+
+        'registra a ordem de travessia — o primeiro vira <strong>dono do pedágio</strong> e cobra '+
+        fmt(DEFAULT_SETTINGS.pedagioValor)+' de cada jogador que entrar na ponte depois, pela operação '+
+        '<strong>Pagar pedágio</strong> (cartão de quem entrou). Se o dono falir ou voltar para trás da ponte, '+
+        'transfira o pedágio ao segundo que atravessou nos Ajustes. Na <strong>Vingança</strong>, aproxime o cartão '+
+        'de quem caiu na casa e depois o do jogador escolhido: ele paga '+fmt(DEFAULT_SETTINGS.vingancaValor)+
+        ' — sem pegar empréstimo; se não tiver, a tela oferece registrar que ele <strong>voltou 10 casas</strong>, '+
+        'sem mover dinheiro.</li>'+
+      '<li>Na seção <strong>Cartões de Riqueza</strong>: cada jogador começa com um cartão (tipo a definir) e ganha '+
+        'outro ao parar exatamente num Dia do Pagamento — marque a opção na operação do Dia do Pagamento. '+
+        '<strong>Usar cartão de riqueza</strong> pede tipo e valor do lucro/despesa e os dois cartões envolvidos: '+
+        'metade do valor muda de mãos e o cartão usado é consumido. Se o outro apresentar o <strong>Cartão de '+
+        'Isenção</strong>, escolha esse tipo na mesma operação: a isenção é consumida e nada é transferido. '+
+        'Registrar ou corrigir os cartões de cada um é nos Ajustes.</li>'+
+      '<li>Na seção <strong>Final do jogo</strong>: <strong>Chegou a Milionário</strong> registra quem chegou ao espaço — '+
+        'o primeiro recebe '+fmt(DEFAULT_SETTINGS.milionarioBonus)+' de bônus e define o <strong>número da sorte</strong> '+
+        'na roleta; quando outro jogador tirar esse número, <strong>Número da sorte</strong> cobra '+
+        fmt(DEFAULT_SETTINGS.numeroSorteValor)+' dele para o primeiro Milionário. No <strong>Magnata</strong>, informe o '+
+        'número escolhido e o resultado da roleta: acertar encerra a partida com o vencedor em destaque no Ranking; '+
+        'errar zera tudo e marca a falência (fora das operações e do ranking, mas visível como falido). '+
+        'E o <strong>Dia do Juízo</strong> agora é completo: credita os filhos e quita todas as promissórias de uma vez.</li>'+
       '<li>Sem NFC por perto, tocar no jogador na lista faz o mesmo efeito — e na tela de aproximação há sempre o atalho '+
         '<strong>Selecionar manualmente</strong>. O jogo nunca trava.</li>'+
       '<li>Nos <strong>Ajustes</strong> dá para vincular todos pelo código de uma vez, vincular/desvincular um código específico e, no Chrome, gravar a tag pelo próprio app.</li>'+
@@ -1829,7 +2423,8 @@ function setupHtml(){
           profOptions(d.profissaoId, DEFAULT_PROFISSOES)+
         '</select>'+
       '</label>'+
-      '<p class="tiny dim" style="margin-top:.5rem">Cartão NFC deste jogador: grave <strong>JOGADOR-'+(i+1)+'</strong> na tag dele.</p>'+
+      '<p class="tiny dim" style="margin-top:.5rem">Cartão NFC deste jogador: grave <strong>JOGADOR-'+(i+1)+'</strong> na tag dele. '+
+        'Começa com <strong>1 cartão de riqueza</strong> (defina o tipo na Mesa ou nos Ajustes).</p>'+
     '</div>';
   }).join("");
 
@@ -1838,7 +2433,7 @@ function setupHtml(){
       '<div class="hero-badge">'+icon("nfc",38)+'</div>'+
       '<h1>Maquininha do Jogo da Vida</h1>'+
       '<p>O celular é o banco da partida: encoste o cartão NFC de cada jogador '+
-      '(ou toque no nome dele) para receber, pagar e cuidar de casamento, filhos, sorteios, ações, empréstimos e seguros.</p>'+
+      '(ou toque no nome dele) para receber, pagar e cuidar de casamento, filhos, pedágio, vingança, cartões de riqueza, sorteios, ações, empréstimos, seguros e do final do jogo.</p>'+
     '</header>'+
     '<section class="setup-list" aria-label="Jogadores">'+cards+
       (setup.drafts.length < 8
@@ -1903,11 +2498,15 @@ function startGame(){
       profissaoId: prof ? prof.id : null, profissaoNome: prof ? prof.nome : null,
       temAcao:false, promissorias:0, filhos:[], diaJuizoRecebido:false,
       casado:false, conjugePino:null,
+      riqueza:{ lucros:0, despesa:0, isencao:0, definir:1 },
+      milionario:false, falido:false,
       seguroCarro:false, seguroCasa:false, seguroVida:false, tagId:null
     };
   });
   game = { settings:settings, players:players, transactions:[],
-           selectedId:players[0].id, startedAt:Date.now(), undoStack:[] };
+           selectedId:players[0].id, startedAt:Date.now(), undoStack:[],
+           ponteDonoId:null, ponteOrdem:[], primeiroMilionarioId:null,
+           numeroSorte:null, magnataId:null, partidaEncerrada:false };
   tab = "mesa"; unknownTag = null; roleta = null; profDraft = null;
   saveGame(); render();
   toast(nfcAvailable()
@@ -1918,6 +2517,12 @@ function startGame(){
 // ------------------------------------------------------------------ mesa
 function badgesHtml(p){
   var b = [];
+  if (p.falido) b.push('<span class="badge" style="background:var(--danger)">'+icon("alert",13)+' Falido — fora do jogo</span>');
+  if (game.magnataId === p.id) b.push('<span class="badge" style="background:var(--gold)">'+icon("crown",13)+' Magnata vencedor</span>');
+  if (p.milionario) b.push('<span class="badge">'+icon("trophy",13)+' Milionário'+
+    (game.primeiroMilionarioId === p.id ? ' · primeiro · número da sorte '+game.numeroSorte : "")+'</span>');
+  if (game.ponteDonoId === p.id) b.push('<span class="badge">'+icon("bridge",13)+' Dono do pedágio</span>');
+  if (riquezaTotal(p)) b.push('<span class="badge">'+icon("gem",13)+' Riqueza: '+esc(riquezaLabel(p))+'</span>');
   if (p.casado)
     b.push('<span class="badge">'+icon("heart",13)+' '+esc(conjugeLabel(p))+' '+conjugePinHtml(p)+'</span>');
   if (filhosDe(p).length)
@@ -1932,7 +2537,7 @@ function badgesHtml(p){
   if (segs.length) b.push('<span class="badge">'+icon("shield",13)+' Seguro: '+segs.join(", ")+'</span>');
   if (p.promissorias) b.push('<span class="badge">'+icon("doc",13)+' '+p.promissorias+
     (p.promissorias>1?" promissórias":" promissória")+'</span>');
-  if (!b.length) return '<p class="small" style="color:rgba(255,255,255,.72)">Sem ação, seguros ou dívidas.</p>';
+  if (!b.length) return '<p class="small" style="color:rgba(255,255,255,.72)">Sem ação, seguros, dívidas ou cartões de riqueza.</p>';
   return b.join("");
 }
 function mesaHtml(){
@@ -1969,6 +2574,12 @@ function mesaHtml(){
 
   var tiles = game.players.map(function(p){
     var extras = [];
+    if (p.falido) extras.push("FALIDO — fora do jogo");
+    if (game.magnataId === p.id) extras.push("Magnata vencedor");
+    if (p.milionario) extras.push(game.primeiroMilionarioId === p.id
+      ? "1º Milionário · sorte " + game.numeroSorte : "Milionário");
+    if (game.ponteDonoId === p.id) extras.push("dono do pedágio");
+    if (riquezaTotal(p)) extras.push("riqueza: " + riquezaLabel(p));
     if (p.temAcao) extras.push("ação");
     if (p.seguroCarro||p.seguroCasa||p.seguroVida) extras.push("seguro");
     if (p.promissorias) extras.push(p.promissorias + (p.promissorias>1?" promissórias":" promissória"));
@@ -2014,6 +2625,11 @@ function mesaHtml(){
             (sel.diaJuizoRecebido ? ' <span style="color:rgba(255,255,255,.8)">· Dia do Juízo já creditado</span>'
                                   : ' <span style="color:rgba(255,255,255,.8)">· '+fmt(filhosDe(sel).length*s.valorFilhoJuizo)+' no Dia do Juízo</span>')
           : 'Sem filhos ainda')+'</span>'+
+        '<span>'+icon("gem",15)+' Cartões de riqueza: <strong class="display">'+esc(riquezaLabel(sel))+'</strong></span>'+
+        (sel.falido ? '<span>'+icon("alert",15)+' <strong class="display">Falido — fora do jogo</strong></span>' : "")+
+        (sel.milionario ? '<span>'+icon("trophy",15)+' <strong class="display">Milionário'+
+          (game.primeiroMilionarioId === sel.id ? ' · número da sorte '+game.numeroSorte : "")+'</strong></span>' : "")+
+        (game.ponteDonoId === sel.id ? '<span>'+icon("bridge",15)+' <strong class="display">Dono do pedágio da ponte</strong></span>' : "")+
         '<span>'+icon("nfc",15)+' '+(sel.tagId
           ? 'Tag vinculada · <strong class="display">'+esc(sel.tagId)+'</strong>'
           : 'Sem tag vinculada')+'</span>'+
@@ -2045,7 +2661,8 @@ function mesaHtml(){
         'pela roleta — 1 a 3: '+fmt(s.presenteCasamentoAlto)+' de cada jogador; 4 a 6: '+
         fmt(s.presenteCasamentoBaixo)+' de cada um; 7 a 10: nada. Nascimento: pino azul para menino, rosa '+
         'para menina, e cada adversário paga '+fmt(s.presenteFilho)+' de presente (gêmeos: '+
-        fmt(2*s.presenteFilho)+' de cada um). No Dia do Juízo, cada filho vale '+fmt(s.valorFilhoJuizo)+'.</p>'+
+        fmt(2*s.presenteFilho)+' de cada um). No Dia do Juízo, cada filho vale '+fmt(s.valorFilhoJuizo)+
+        ' e todas as promissórias são quitadas a '+fmt(s.promissoriaPagamento)+' cada.</p>'+
       '<p class="small" style="margin-top:.6rem;font-weight:700">'+esc(sel.nome)+': '+
         (sel.casado ? conjugePinHtml(sel)+' '+esc(conjugeLabel(sel)) : 'ainda não casou')+
         ' · '+(filhosDe(sel).length
@@ -2064,6 +2681,92 @@ function mesaHtml(){
       '<p class="tiny dim" style="margin-top:.6rem">'+(nfcAvailable()
         ? 'Ao confirmar, aproxime o cartão de quem casou, de quem teve o filho ou de quem chegou ao Dia do Juízo — ou selecione manualmente na tela de aproximação.'
         : 'Sem NFC aqui: escolha o jogador na tela da operação.')+'</p>'+
+    '</section>';
+
+  var dono = donoPedagio();
+  var ordemPonte = (game.ponteOrdem || []).map(function(id){
+    var q = playerById(id); return q ? q.nome : "?";
+  });
+  var ponteVinganca =
+    '<section class="card" style="margin-top:1rem" aria-label="Ponte e Vingança">'+
+      '<h3 class="section-title"><span style="color:var(--gold)">'+icon("bridge",20)+'</span> Ponte &amp; Vingança</h3>'+
+      '<p class="small dim" style="margin-top:.3rem">O primeiro a atravessar totalmente a ponte vira '+
+        '<strong>dono do pedágio</strong> e cobra '+fmt(s.pedagioValor)+' de cada jogador que entrar na ponte depois. '+
+        'Se o dono falir ou voltar para trás da ponte por uma Vingança, o privilégio passa ao segundo que atravessou '+
+        '(transfira nos Ajustes). Na <strong>Vingança</strong>, quem para na casa exige '+fmt(s.vingancaValor)+
+        ' de um jogador escolhido — é proibido pegar empréstimo para pagar; quem não tiver, volta 10 casas.</p>'+
+      '<p class="small" style="margin-top:.6rem;font-weight:700">'+(dono
+        ? icon("bridge",15)+' Dono do pedágio: '+esc(dono.nome)+
+          (ordemPonte.length ? ' · ordem da ponte: '+esc(ordemPonte.join(" → ")) : "")
+        : 'Ninguém atravessou a ponte ainda — o primeiro vira dono do pedágio.')+'</p>'+
+      '<div class="grid2" style="margin-top:.9rem">'+
+        '<button type="button" class="btn btn-felt" data-action="open-sheet" data-kind="ponte-atravessar">'+
+          icon("bridge",19)+' Atravessou a ponte</button>'+
+        '<button type="button" class="btn btn-gold" data-action="open-sheet" data-kind="ponte-pagar" '+
+          (dono ? "" : "disabled")+'>'+icon("coins",19)+' Pagar pedágio · '+fmt(s.pedagioValor)+'</button>'+
+        '<button type="button" class="btn btn-danger" style="grid-column:1/-1" data-action="open-sheet" data-kind="vinganca">'+
+          icon("zap",19)+' Vingança · exigir '+fmt(s.vingancaValor)+'</button>'+
+      '</div>'+
+      '<p class="tiny dim" style="margin-top:.6rem">'+(nfcAvailable()
+        ? 'Na Vingança são dois cartões: primeiro o de quem caiu na casa, depois o de quem vai pagar.'
+        : 'Sem NFC aqui: escolha os jogadores na tela da operação.')+'</p>'+
+    '</section>';
+
+  var riquezaSection =
+    '<section class="card" style="margin-top:1rem" aria-label="Cartões de riqueza">'+
+      '<h3 class="section-title"><span style="color:var(--gold)">'+icon("gem",20)+'</span> Cartões de Riqueza</h3>'+
+      '<p class="small dim" style="margin-top:.3rem">Cada jogador começa com um cartão e ganha outro ao parar '+
+        '<strong>exatamente</strong> num Dia do Pagamento (marque na operação do Dia do Pagamento). '+
+        '<strong>Dividindo os Lucros</strong>: apresente a quem vai receber '+fmt(s.riquezaLimiar)+
+        ' ou mais — ele dá metade do lucro. <strong>Dividindo a Despesa</strong>: apresente quando você for pagar '+
+        'mais de '+fmt(s.riquezaLimiar)+' — o outro paga metade da sua despesa. '+
+        '<strong>Cartão de Isenção</strong>: mostre quando apresentarem um dos outros a você — não paga nem divide. '+
+        'Cartão usado volta ao fim da pilha.</p>'+
+      '<div class="small" style="margin-top:.6rem;display:grid;gap:.25rem">'+
+        game.players.map(function(p){
+          return '<p><span class="dot" style="background:'+corHex(p.cor)+';width:.8rem;height:.8rem"></span> '+
+            '<strong>'+esc(p.nome)+'</strong>: '+esc(riquezaLabel(p))+'</p>';
+        }).join("")+'</div>'+
+      '<button type="button" class="btn btn-gold btn-block" style="margin-top:.9rem" data-action="open-sheet" data-kind="riqueza">'+
+        icon("gem",19)+' Usar cartão de riqueza</button>'+
+      '<p class="tiny dim" style="margin-top:.6rem">Registrar, definir o tipo ou corrigir os cartões de cada jogador: nos Ajustes, na ficha do jogador.'+
+        (nfcAvailable() ? ' Ao usar, são dois cartões: quem apresenta e o outro jogador.' : "")+'</p>'+
+    '</section>';
+
+  var primeiro = primeiroMilionario();
+  var vencedor = game.magnataId ? playerById(game.magnataId) : null;
+  var finalSection =
+    '<section class="card" style="margin-top:1rem" aria-label="Final do jogo: Milionário, número da sorte e Magnata">'+
+      '<h3 class="section-title"><span style="color:var(--gold)">'+icon("crown",20)+'</span> Final do jogo</h3>'+
+      (vencedor
+        ? '<div class="result-banner win" role="status"><p class="display" style="font-weight:800">'+
+          icon("crown",18)+' Partida encerrada — '+esc(vencedor.nome)+' é o Magnata vencedor!</p>'+
+          '<p class="small" style="margin-top:.3rem;font-weight:600">Confira o acerto final na aba Ranking. '+
+          'Se foi registro errado, use Desfazer no Histórico.</p></div>'
+        : '<p class="small dim" style="margin-top:.3rem">O <strong>primeiro Milionário</strong> recebe o bônus de '+
+          fmt(s.milionarioBonus)+' e gira a roleta para definir o <strong>número da sorte</strong>: toda vez que outro '+
+          'jogador tirar esse número, paga '+fmt(s.numeroSorteValor)+' para ele. Os próximos Milionários são só '+
+          'registrados. No <strong>Magnata</strong>, quem arrisca tudo escolhe um número: se a roleta parar nele, '+
+          'vence e encerra a partida; se errar, o banqueiro recolhe tudo e ele faliu.</p>')+
+      '<p class="small" style="margin-top:.6rem;font-weight:700">'+(primeiro
+        ? icon("trophy",15)+' Primeiro Milionário: '+esc(primeiro.nome)+' · número da sorte '+game.numeroSorte+
+          ' ('+fmt(s.numeroSorteValor)+' de quem tirar esse número)'
+        : 'Ninguém chegou ao espaço Milionário ainda.')+
+        (game.players.some(function(p){ return p.milionario && (!primeiro || p.id !== primeiro.id); })
+          ? ' · Também milionários: '+esc(game.players.filter(function(p){
+              return p.milionario && (!primeiro || p.id !== primeiro.id);
+            }).map(function(p){ return p.nome; }).join(", "))
+          : "")+'</p>'+
+      '<div class="grid2" style="margin-top:.9rem">'+
+        '<button type="button" class="btn btn-gold" data-action="open-sheet" data-kind="milionario">'+
+          icon("trophy",19)+' Chegou a Milionário</button>'+
+        '<button type="button" class="btn btn-felt" data-action="open-sheet" data-kind="numero-sorte" '+
+          (primeiro ? "" : "disabled")+'>'+icon("star",19)+' Número da sorte'+
+          (primeiro ? ' · '+game.numeroSorte : "")+'</button>'+
+        '<button type="button" class="btn btn-danger" style="grid-column:1/-1" data-action="open-sheet" data-kind="magnata" '+
+          (vencedor ? "disabled" : "")+'>'+icon("crown",19)+' Magnata — arriscar tudo</button>'+
+      '</div>'+
+      '<p class="tiny dim" style="margin-top:.6rem">O Dia do Juízo completo (filhos + quitação das promissórias) fica na seção Família, logo acima.</p>'+
     '</section>';
 
   var lastHtml = last
@@ -2087,7 +2790,7 @@ function mesaHtml(){
         ? '<p class="tiny dim" style="margin-top:.3rem">Tocar num jogador seleciona manualmente, para conferir saldo e bens.</p>'
         : "")+
       '<div class="players-grid">'+tiles+'</div></section>'+
-    bankCard + quick + familia + lastHtml;
+    bankCard + quick + familia + ponteVinganca + riquezaSection + finalSection + lastHtml;
 }
 
 // ------------------------------------------------------------------ sorteios (tela)
@@ -2126,12 +2829,12 @@ function sorteiosHtml(){
   var apostador = playerById(sorteio.draftPlayerId);
 
   /* ---- Apostando na Roleta ---- */
-  var giradorChips = game.players.map(function(p){
+  var giradorChips = ativos().map(function(p){
     return '<button type="button" class="pill" aria-pressed="'+(p.id === sorteio.giradorId)+'" '+
       'aria-label="'+esc(p.nome)+' vai girar a roleta" data-action="sorteio-girador" data-id="'+p.id+'">'+
       '<span class="dot" style="background:'+corHex(p.cor)+';width:.85rem;height:.85rem"></span>'+esc(p.nome)+'</button>';
   }).join("");
-  var apostadorChips = game.players.filter(function(p){ return p.id !== sorteio.giradorId; }).map(function(p){
+  var apostadorChips = ativos().filter(function(p){ return p.id !== sorteio.giradorId; }).map(function(p){
     var total = totalApostado(p.id);
     return '<button type="button" class="pill" aria-pressed="'+(p.id === sorteio.draftPlayerId)+'" '+
       'aria-label="Aposta de '+esc(p.nome)+'" data-action="sorteio-apostador" data-id="'+p.id+'">'+
@@ -2230,7 +2933,7 @@ function sorteiosHtml(){
 
   /* ---- Dia de Sorte ---- */
   var diaJogador = playerById(diaSorte.jogadorId);
-  var diaChips = game.players.map(function(p){
+  var diaChips = ativos().map(function(p){
     return '<button type="button" class="pill" aria-pressed="'+(p.id === diaSorte.jogadorId)+'" '+
       'aria-label="Dia de Sorte de '+esc(p.nome)+'" data-action="dia-jogador" data-id="'+p.id+'">'+
       '<span class="dot" style="background:'+corHex(p.cor)+';width:.85rem;height:.85rem"></span>'+esc(p.nome)+'</button>';
@@ -2445,17 +3148,32 @@ function bancoHtml(){
 // ------------------------------------------------------------------ ranking
 function rankingHtml(){
   var s = game.settings;
-  var ordenados = game.players.slice().sort(function(a,b){
-    return patrimonio(b,s) - patrimonio(a,s);
-  });
+  var vencedor = game.magnataId ? playerById(game.magnataId) : null;
+  var primeiro = primeiroMilionario();
+  var ordenados = game.players.filter(function(p){ return !p.falido; }).slice()
+    .sort(function(a,b){
+      if (vencedor){
+        if (a.id === vencedor.id) return -1;
+        if (b.id === vencedor.id) return 1;
+      }
+      return patrimonio(b,s) - patrimonio(a,s);
+    });
+  var falidos = game.players.filter(function(p){ return p.falido; });
   var items = ordenados.map(function(p,i){
     var total = patrimonio(p,s);
-    return '<li class="card rank-item" style="margin:0"><div class="row">'+
+    var ehVencedor = vencedor && p.id === vencedor.id;
+    return '<li class="card rank-item" style="margin:0'+(ehVencedor
+        ? ';box-shadow:0 0 0 3px var(--gold),var(--shadow)' : "")+'"><div class="row">'+
       '<span class="rank-pos">'+(i+1)+'º</span>'+
       '<span class="dot" style="background:'+corHex(p.cor)+'"></span>'+
       '<span class="grow"><span class="display truncate" style="display:block;font-size:1.1rem;font-weight:800">'+
-        esc(p.nome)+(i===0?' <span style="color:var(--gold)">'+icon("trophy",18)+'</span>':"")+'</span>'+
-        '<span class="tiny dim" style="font-weight:700">'+esc(profLabel(p))+' · salário '+fmt(p.salario)+'</span></span>'+
+        esc(p.nome)+(ehVencedor
+          ? ' <span style="color:var(--gold)">'+icon("crown",18)+'</span> <span class="badge-gold">Magnata vencedor</span>'
+          : i===0?' <span style="color:var(--gold)">'+icon("trophy",18)+'</span>':"")+'</span>'+
+        '<span class="tiny dim" style="font-weight:700">'+esc(profLabel(p))+' · salário '+fmt(p.salario)+
+        (p.milionario ? ' · Milionário'+(primeiro && p.id === primeiro.id
+            ? ' (primeiro · número da sorte '+game.numeroSorte+')' : "") : "")+
+        (game.ponteDonoId === p.id ? ' · dono do pedágio' : "")+'</span></span>'+
       '<span class="display'+(total<0?" neg":"")+'" style="font-size:1.4rem;font-weight:800">'+fmt(total)+'</span>'+
     '</div><dl class="dl">'+
       '<div><dt>Saldo</dt><dd>'+fmt(p.saldo)+'</dd></div>'+
@@ -2467,23 +3185,55 @@ function rankingHtml(){
         (!filhosDe(p).length ? "—"
           : p.diaJuizoRecebido ? "já no saldo"
           : fmt(filhosDe(p).length*s.valorFilhoJuizo))+'</dd></div>'+
+      '<div><dt>Cartões de riqueza</dt><dd>'+esc(riquezaLabel(p))+'</dd></div>'+
       '<div><dt>Promissórias ('+p.promissorias+')</dt><dd>'+
         (p.promissorias?("- "+fmt(p.promissorias*s.promissoriaPagamento)):"—")+'</dd></div>'+
     '</dl></li>';
   }).join("");
+  var falidosHtml = falidos.length
+    ? '<h3 class="section-title" style="margin-top:1.25rem"><span style="color:var(--danger)">'+
+        icon("alert",19)+'</span> Falidos — fora do jogo</h3>'+
+      '<ol class="rank-list" style="margin-top:.75rem">'+falidos.map(function(p){
+        return '<li class="card rank-item" style="margin:0;opacity:.75"><div class="row">'+
+          '<span class="rank-pos">—</span>'+
+          '<span class="dot" style="background:'+corHex(p.cor)+'"></span>'+
+          '<span class="grow"><span class="display truncate" style="display:block;font-size:1.1rem;font-weight:800">'+
+            esc(p.nome)+' <span class="badge-gold" style="background:var(--danger)">falido</span></span>'+
+            '<span class="tiny dim" style="font-weight:700">'+esc(profLabel(p))+
+            (p.milionario ? ' · foi Milionário' : "")+
+            ' · o banqueiro recolheu tudo no Magnata</span></span>'+
+          '<span class="display dim" style="font-size:1.4rem;font-weight:800">'+fmt(0)+'</span>'+
+        '</div></li>';
+      }).join("")+'</ol>'
+    : "";
   return '<div class="page-head"><h2><span style="color:var(--gold)">'+icon("trophy",22)+'</span> Ranking e acerto final</h2>'+
     '<p>Patrimônio = saldo + '+fmt(s.valorAcaoFinal)+' se tem ação + '+fmt(s.seguroVidaFinal)+
     ' se tem seguro de vida + '+fmt(s.valorFilhoJuizo)+' por filho (enquanto o Dia do Juízo não for creditado; '+
-    'depois o valor já está no saldo) − '+fmt(s.promissoriaPagamento)+' por promissória. Seguro de carro e de casa valem $ 0 no fim.</p></div>'+
+    'depois o valor já está no saldo) − '+fmt(s.promissoriaPagamento)+' por promissória ainda aberta. '+
+    'Seguro de carro e de casa e cartões de riqueza valem $ 0 no fim. Quem faliu no Magnata sai do ranking.</p></div>'+
+    (vencedor
+      ? '<section class="card" style="margin-top:1rem;box-shadow:0 0 0 3px var(--gold),var(--shadow)" aria-label="Magnata vencedor">'+
+          '<h3 class="section-title"><span style="color:var(--gold)">'+icon("crown",22)+'</span> '+
+          esc(vencedor.nome)+' — Magnata vencedor</h3>'+
+          '<p class="small dim" style="margin-top:.3rem">Acertou o número no Magnata e encerrou a partida. '+
+          'O acerto final de todos está abaixo, com o vencedor em destaque no topo.</p></section>'
+      : "")+
+    (primeiro
+      ? '<p class="small" style="margin-top:1rem;font-weight:700">'+icon("trophy",15)+
+        ' Primeiro Milionário: '+esc(primeiro.nome)+' · número da sorte '+game.numeroSorte+
+        ' — quem tirar esse número paga '+fmt(s.numeroSorteValor)+' para ele (operação na Mesa, em Final do jogo).</p>'
+      : "")+
     '<section class="card" style="margin-top:1rem" aria-label="Dia do Juízo">'+
-      '<h3 class="section-title"><span style="color:var(--gold)">'+icon("trophy",20)+'</span> Dia do Juízo</h3>'+
-      '<p class="small dim" style="margin-top:.3rem">Chegou ao fim do caminho? Credite '+fmt(s.valorFilhoJuizo)+
-        ' por cada filho de quem encostar o cartão, uma única vez. O patrimônio acima já conta esse valor, '+
-        'então creditar não muda a posição — só passa o dinheiro para o saldo.</p>'+
+      '<h3 class="section-title"><span style="color:var(--gold)">'+icon("trophy",20)+'</span> Dia do Juízo completo</h3>'+
+      '<p class="small dim" style="margin-top:.3rem">Chegou ao fim do caminho? A operação credita '+
+        fmt(s.valorFilhoJuizo)+' por cada filho (uma única vez) e quita todas as promissórias abertas a '+
+        fmt(s.promissoriaPagamento)+' cada, na mesma operação, com o líquido no resumo. '+
+        'O patrimônio acima já conta filhos e dívidas, então o acerto não muda a posição — só passa tudo para o saldo. '+
+        'Quem já creditou os filhos antes só quita as promissórias restantes.</p>'+
       '<button type="button" class="btn btn-gold btn-block" style="margin-top:.9rem" data-action="open-sheet" data-kind="juizo">'+
-        icon("trophy",19)+' Creditar Dia do Juízo'+(nfcAvailable() ? ' pelo cartão' : "")+'</button>'+
+        icon("trophy",19)+' Fazer o Dia do Juízo'+(nfcAvailable() ? ' pelo cartão' : "")+'</button>'+
     '</section>'+
-    '<ol class="rank-list">'+items+'</ol>';
+    '<ol class="rank-list">'+items+'</ol>'+falidosHtml;
 }
 
 // ------------------------------------------------------------------ histórico
@@ -2574,6 +3324,65 @@ function familiaAjustesHtml(p){
         ? ' nem no valor do Dia do Juízo já creditado — se o crédito foi o erro, use Desfazer no Histórico.'
         : '.')+' Fica no histórico e dá para desfazer.</p></div>';
 }
+function riquezaAjustesHtml(p){
+  var r = riquezaDe(p);
+  var rows = RIQUEZA_TIPOS.map(function(t){
+    return '<div class="row" style="flex-wrap:wrap;gap:.5rem">'+
+      '<span class="grow small" style="font-weight:700">'+t.label+
+        '<span class="tiny dim" style="display:block;font-weight:400">'+t.nota+'</span></span>'+
+      '<button type="button" class="pill" data-action="riqueza-menos" data-id="'+p.id+'" data-tipo="'+t.key+'" '+
+        'aria-label="Tirar um cartão '+t.label+' de '+esc(p.nome)+'" '+(r[t.key] ? "" : "disabled")+'>−</button>'+
+      '<span class="display" style="font-weight:800;min-width:1.6rem;text-align:center" '+
+        'aria-label="'+r[t.key]+' cartões '+t.label+'">'+r[t.key]+'</span>'+
+      '<button type="button" class="pill" data-action="riqueza-mais" data-id="'+p.id+'" data-tipo="'+t.key+'" '+
+        'aria-label="Adicionar um cartão '+t.label+' para '+esc(p.nome)+'">+</button>'+
+    '</div>';
+  }).join("");
+  return '<div style="margin-top:.9rem;border-top:1px solid var(--border);padding-top:.8rem">'+
+    '<p class="label" style="margin-bottom:.5rem">Cartões de riqueza — '+esc(riquezaLabel(p))+'</p>'+
+    '<div class="stack" style="margin-top:0">'+rows+'</div>'+
+    '<p class="tiny dim" style="margin-top:.5rem">Cada jogador começa com 1 cartão e ganha outro ao parar '+
+      'exatamente num Dia do Pagamento. Ajuste aqui para registrar o tipo ou corrigir a contagem — '+
+      'fica no histórico e dá para desfazer.</p></div>';
+}
+function finalAjustesHtml(p){
+  var dono = game.ponteDonoId === p.id;
+  var primeiro = game.primeiroMilionarioId === p.id;
+  var linhas = [];
+  linhas.push('<div class="row" style="flex-wrap:wrap;gap:.5rem">'+
+    '<span class="grow small" style="font-weight:700">'+icon("bridge",15)+' Pedágio da ponte — '+
+      (dono ? 'dono do pedágio' : 'não é o dono')+'</span>'+
+    (dono
+      ? '<button type="button" class="pill" style="color:var(--danger)" data-action="ponte-dono-remover" data-id="'+p.id+'" '+
+        'aria-label="Tirar o pedágio de '+esc(p.nome)+' (correção)">Tirar o pedágio</button>'
+      : '<button type="button" class="pill" data-action="ponte-dono-marcar" data-id="'+p.id+'" '+
+        'aria-label="Marcar '+esc(p.nome)+' como dono do pedágio (correção)">Marcar como dono</button>')+
+    '</div>');
+  linhas.push('<div class="row" style="flex-wrap:wrap;gap:.5rem">'+
+    '<span class="grow small" style="font-weight:700">'+icon("trophy",15)+' Milionário — '+
+      (p.milionario ? (primeiro ? 'primeiro · número da sorte '+game.numeroSorte : 'registrado') : 'ainda não chegou')+'</span>'+
+    (p.milionario
+      ? '<button type="button" class="pill" style="color:var(--danger)" data-action="milionario-desfazer" data-id="'+p.id+'" '+
+        'aria-label="Desfazer o registro de Milionário de '+esc(p.nome)+' (correção)">Desfazer registro</button>'
+      : '<button type="button" class="pill" data-action="milionario-marcar" data-id="'+p.id+'" '+
+        'aria-label="Marcar '+esc(p.nome)+' como Milionário (correção, sem bônus)">Marcar Milionário</button>')+
+    '</div>');
+  if (p.falido)
+    linhas.push('<div class="row" style="flex-wrap:wrap;gap:.5rem">'+
+      '<span class="grow small" style="font-weight:700;color:var(--danger)">'+icon("alert",15)+
+        ' Falido — fora do jogo</span>'+
+      '<button type="button" class="pill" data-action="falido-reverter" data-id="'+p.id+'" '+
+        'aria-label="Reverter a falência de '+esc(p.nome)+' (correção)">Reverter falência</button></div>');
+  if (game.magnataId === p.id)
+    linhas.push('<p class="small" style="font-weight:800;color:var(--gold)">'+icon("crown",15)+
+      ' Magnata vencedor — partida encerrada. Para corrigir, use Desfazer no Histórico.</p>');
+  return '<div style="margin-top:.9rem;border-top:1px solid var(--border);padding-top:.8rem">'+
+    '<p class="label" style="margin-bottom:.5rem">Ponte e final — correções de registro</p>'+
+    '<div class="stack" style="margin-top:0">'+linhas.join("")+'</div>'+
+    '<p class="tiny dim" style="margin-top:.5rem">Use para transferir o pedágio quando o dono falir ou voltar '+
+      'para trás da ponte, e para corrigir registros. Não mexe em saldos nem bônus já pagos; '+
+      'fica no histórico e dá para desfazer.</p></div>';
+}
 function ajustesHtml(){
   var s = game.settings, sel = selected();
   if (!profDraft) profDraft = clone(s.profissoes);
@@ -2653,7 +3462,7 @@ function ajustesHtml(){
           '<span class="money-field">$ <input type="number" inputmode="numeric" min="0" '+
             'data-player-salario="'+p.id+'" value="'+p.salario+'" aria-label="Salário de '+esc(p.nome)+'"></span></label>'+
       '</div>'+
-      familiaAjustesHtml(p)+
+      familiaAjustesHtml(p)+riquezaAjustesHtml(p)+finalAjustesHtml(p)+
       '<div class="row" style="flex-wrap:wrap;gap:.5rem;margin-top:.8rem">'+swatches+removeHtml+'</div>'+
     '</div>';
   }).join("");
@@ -2668,7 +3477,8 @@ function ajustesHtml(){
               'aria-label="Nome do novo jogador" autocomplete="off">'+
             '<button type="submit" class="btn btn-accent">Adicionar</button></form>'+
           '<p class="tiny dim" style="margin-top:.4rem">Quem entra agora começa com '+fmt(s.saldoInicial)+
-            ' e salário de '+fmt(s.salarioPadrao)+' (Assistente Administrativo — Negócios) até definir a profissão.</p>'
+            ', salário de '+fmt(s.salarioPadrao)+' (Assistente Administrativo — Negócios) até definir a profissão '+
+            'e 1 cartão de riqueza a definir o tipo.</p>'
         : "")+
     '</section>';
 
@@ -2768,7 +3578,11 @@ function syncProfDraftFromDom(){
 var SHEET_TITLES = {
   receber:"Receber", pagar:"Pagar", transferir:"Transferir",
   pagamento:"Dia do Pagamento", venderAcao:"Vender ação", indenizacao:"Registrar indenização",
-  filho:"Nasceu um filho", juizo:"Dia do Juízo", casamento:"Dia do Casamento"
+  filho:"Nasceu um filho", juizo:"Dia do Juízo", casamento:"Dia do Casamento",
+  "ponte-atravessar":"Atravessou a ponte", "ponte-pagar":"Pagar pedágio",
+  vinganca:"Vingança", riqueza:"Usar cartão de riqueza",
+  milionario:"Chegou a Milionário", "numero-sorte":"Número da sorte",
+  magnata:"Magnata — arriscar tudo"
 };
 var FILHO_OPCOES = [
   { pinos:["azul"],          label:"Filho",  nota:"Um menino — pino azul no carro" },
@@ -2781,10 +3595,13 @@ function openSheet(kind, seguroKey){
   var s = game.settings;
   sheet = { kind:kind, seguro:seguroKey || null, amount:"", destId:null,
             cobrarJuros:true, error:"", pinos:["azul"], playerId:selected().id,
-            pinoConjuge:"azul", roletaCasamento:null, girandoCasamento:false };
+            pinoConjuge:"azul", roletaCasamento:null, girandoCasamento:false,
+            ganharRiqueza:false, tipoRiquezaGanho:"definir",
+            tipoRiqueza:"lucros", riquezaValor:"",
+            numeroEscolhido:null, roletaResultado:null, girandoFinal:false };
   if (kind === "venderAcao") sheet.amount = String(s.valorAcaoFinal);
-  if (kind === "transferir"){
-    var others = game.players.filter(function(p){ return p.id !== selected().id; });
+  if (kind === "transferir" || kind === "vinganca" || kind === "riqueza"){
+    var others = ativos().filter(function(p){ return p.id !== selected().id; });
     sheet.destId = others.length ? others[0].id : null;
   }
   render();
@@ -2820,14 +3637,58 @@ function sortearCasamento(){
   }, 80);
   render();
 }
+var finalTimer = null;
+function sortearFinal(campo){
+  if (!sheet || sheet.girandoFinal) return;
+  sheet.error = "";
+  var reduzido = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduzido){
+    sheet[campo] = 1 + Math.floor(Math.random() * 10);
+    render();
+    toast("A roleta parou no número " + sheet[campo] + ".");
+    return;
+  }
+  sheet.girandoFinal = true;
+  var ticks = 0;
+  clearInterval(finalTimer);
+  finalTimer = setInterval(function(){
+    if (!sheet){ clearInterval(finalTimer); return; }
+    ticks += 1;
+    sheet[campo] = 1 + Math.floor(Math.random() * 10);
+    if (ticks >= 14){
+      clearInterval(finalTimer);
+      sheet.girandoFinal = false;
+      render();
+      toast("A roleta parou no número " + sheet[campo] + ".");
+      return;
+    }
+    render();
+  }, 80);
+  render();
+}
+function syncRiquezaValor(){
+  var el = $("[data-riqueza-valor]");
+  if (el && sheet) sheet.riquezaValor = el.value;
+}
+function manualDestChipsHtml(titulo){
+  return '<p class="small" style="font-weight:700;margin-top:1rem">'+titulo+'</p>'+
+    '<div class="chips" style="margin-top:.5rem">'+ativos()
+      .filter(function(p){ return p.id !== sheet.playerId; }).map(function(p){
+        return '<button type="button" class="pill" aria-pressed="'+(sheet.destId===p.id)+'" '+
+          'data-action="sheet-dest" data-id="'+p.id+'" aria-label="Escolher '+esc(p.nome)+'">'+
+          '<span class="dot" style="background:'+corHex(p.cor)+';width:.85rem;height:.85rem"></span>'+
+          esc(p.nome)+' · '+fmt(p.saldo)+'</button>';
+      }).join("")+'</div>';
+}
 function manualPlayerChipsHtml(titulo){
   return '<p class="small" style="font-weight:700;margin-top:1rem">'+titulo+'</p>'+
-    '<div class="chips" style="margin-top:.5rem">'+game.players.map(function(p){
+    '<div class="chips" style="margin-top:.5rem">'+ativos().map(function(p){
       return '<button type="button" class="pill" aria-pressed="'+(sheet.playerId===p.id)+'" '+
         'data-action="sheet-player" data-id="'+p.id+'" aria-label="Escolher '+esc(p.nome)+'">'+
         '<span class="dot" style="background:'+corHex(p.cor)+';width:.85rem;height:.85rem"></span>'+
         esc(p.nome)+(p.casado ? ' · casado(a)' : "")+
         (filhosDe(p).length ? ' · '+filhosDe(p).length+(filhosDe(p).length>1?" filhos":" filho") : "")+
+        (riquezaTotal(p) ? ' · riqueza: '+esc(riquezaLabel(p)) : "")+
         '</button>';
     }).join("")+'</div>';
 }
@@ -2839,6 +3700,19 @@ function sheetHtml(){
     title = "Indenização — " + (sg ? sg.label.toLowerCase() : "seguro");
   }
   var body = "";
+  var ganhoRiquezaHtml =
+    '<label class="check-row"><span>Parou exatamente no Dia do Pagamento'+
+      '<span class="tiny dim" style="display:block">Ganha 1 cartão de riqueza</span></span>'+
+      '<input type="checkbox" data-sheet-ganhar-riqueza '+(sheet.ganharRiqueza?"checked":"")+
+      ' aria-label="Parou exatamente no Dia do Pagamento e ganhou um cartão de riqueza"></label>'+
+    (sheet.ganharRiqueza
+      ? '<label><span class="label">Tipo do cartão ganho</span>'+
+        '<select class="field" data-sheet-riqueza-tipo aria-label="Tipo do cartão de riqueza ganho">'+
+        RIQUEZA_TIPOS.map(function(t){
+          return '<option value="'+t.key+'"'+(sheet.tipoRiquezaGanho===t.key?" selected":"")+'>'+
+            t.label+'</option>';
+        }).join("")+'</select></label>'
+      : "");
 
   if (sheet.kind === "pagamento" && nfcAvailable()){
     body =
@@ -2849,6 +3723,7 @@ function sheetHtml(){
             '<span class="tiny dim" style="display:block">'+fmt(s.jurosPromissoria)+' por nota aberta, se houver</span></span>'+
             '<input type="checkbox" data-sheet-juros '+(sheet.cobrarJuros?"checked":"")+
             ' aria-label="Cobrar juros das promissórias"></label>'+
+        ganhoRiquezaHtml+
       '</div>';
   } else if (sheet.kind === "pagamento"){
     var juros = sel.promissorias * s.jurosPromissoria;
@@ -2864,6 +3739,7 @@ function sheetHtml(){
               '<input type="checkbox" data-sheet-juros '+(sheet.cobrarJuros?"checked":"")+
               ' aria-label="Cobrar juros das promissórias"></span></label>'
           : '<p class="inset small dim">Sem promissórias — sem juros para cobrar.</p>')+
+        ganhoRiquezaHtml+
         '<p class="small dim" style="text-align:center">Novo saldo: <strong class="display" style="color:var(--text);font-size:1.05rem">'+
           fmt(sel.saldo + sel.salario - (sheet.cobrarJuros ? juros : 0))+'</strong></p>'+
       '</div>';
@@ -2938,22 +3814,190 @@ function sheetHtml(){
         : manualPlayerChipsHtml("Quem teve o filho?"));
   } else if (sheet.kind === "juizo"){
     var escolhido = playerById(sheet.playerId) || sel;
+    var creditoJ = escolhido.diaJuizoRecebido ? 0
+      : filhosDe(escolhido).length * s.valorFilhoJuizo;
+    var debitoJ = (escolhido.promissorias || 0) * s.promissoriaPagamento;
     body =
       '<div class="inset" style="margin-top:1rem"><p class="small" style="font-weight:700">'+
-        fmt(s.valorFilhoJuizo)+' por cada filho registrado, creditado uma única vez.</p>'+
-        '<p class="small dim" style="margin-top:.25rem">Depois do crédito, o ranking não soma os filhos '+
-        'de novo — o valor passa a estar no saldo.</p></div>'+
+        fmt(s.valorFilhoJuizo)+' por cada filho registrado (uma única vez) e quitação de todas as '+
+        'promissórias abertas a '+fmt(s.promissoriaPagamento)+' cada, na mesma operação.</p>'+
+        '<p class="small dim" style="margin-top:.25rem">Quem já creditou os filhos antes só quita as '+
+        'promissórias restantes. Depois, o ranking não soma filhos nem dívidas de novo.</p></div>'+
       (nfcAvailable()
         ? '<p class="inset small dim" style="margin-top:.9rem;font-weight:700">'+icon("nfc",15)+
           ' Ao confirmar, aproxime o cartão de quem chegou ao Dia do Juízo.</p>'
         : manualPlayerChipsHtml("Quem chegou ao Dia do Juízo?")+
           '<p class="small" style="margin-top:.8rem;font-weight:700">'+esc(escolhido.nome)+': '+
           (escolhido.diaJuizoRecebido
-            ? 'Dia do Juízo já creditado — não credita de novo.'
+            ? 'filhos já creditados'
             : filhosDe(escolhido).length
-              ? pinsHtml(escolhido)+' '+esc(filhosLabel(escolhido))+' = '+
-                fmt(filhosDe(escolhido).length*s.valorFilhoJuizo)+' a creditar.'
-              : 'sem filhos registrados — nada a creditar.')+'</p>');
+              ? pinsHtml(escolhido)+' '+esc(filhosLabel(escolhido))+' = '+fmt(creditoJ)+' de crédito'
+              : 'sem filhos registrados')+
+          ' · '+(escolhido.promissorias
+            ? escolhido.promissorias+(escolhido.promissorias>1?' promissórias':' promissória')+
+              ' = - '+fmt(debitoJ)
+            : 'sem promissórias')+
+          ' · líquido <strong>'+fmtSigned(creditoJ - debitoJ)+'</strong>.</p>');
+  } else if (sheet.kind === "ponte-atravessar" || sheet.kind === "ponte-pagar"){
+    var donoFolha = donoPedagio();
+    body =
+      '<div class="inset" style="margin-top:1rem"><p class="small" style="font-weight:700">'+
+      (sheet.kind === "ponte-atravessar"
+        ? (donoFolha
+            ? 'O dono do pedágio é '+esc(donoFolha.nome)+'. Quem atravessa agora fica registrado na ordem da ponte '+
+              '(se o dono falir ou voltar para trás, o privilégio passa ao segundo).'
+            : 'Quem atravessar primeiro vira dono do pedágio e cobra '+fmt(s.pedagioValor)+
+              ' de cada jogador que entrar na ponte depois.')
+        : (donoFolha
+            ? 'Quem entrou na ponte paga '+fmt(s.pedagioValor)+' de pedágio para '+esc(donoFolha.nome)+'.'
+            : 'Ainda não há dono do pedágio — registre quem atravessou a ponte primeiro.'))+
+      '</p></div>'+
+      (nfcAvailable()
+        ? '<p class="inset small dim" style="margin-top:.9rem;font-weight:700">'+icon("nfc",15)+
+          (sheet.kind === "ponte-atravessar"
+            ? ' Ao confirmar, aproxime o cartão de quem atravessou a ponte.'
+            : ' Ao confirmar, aproxime o cartão de quem entrou na ponte.')+'</p>'
+        : manualPlayerChipsHtml(sheet.kind === "ponte-atravessar"
+            ? "Quem atravessou a ponte?" : "Quem entrou na ponte e paga o pedágio?"));
+  } else if (sheet.kind === "vinganca"){
+    var atacanteFolha = playerById(sheet.playerId) || sel;
+    var vitimaFolha = playerById(sheet.destId);
+    body =
+      '<div class="inset" style="margin-top:1rem"><p class="small" style="font-weight:700">'+
+        'Exigir '+fmt(s.vingancaValor)+' de um jogador escolhido.</p>'+
+        '<p class="small dim" style="margin-top:.25rem">É proibido pegar empréstimo para pagar a vingança — '+
+        'nem parte dela. Se o escolhido não tiver o valor, ele volta 10 casas no tabuleiro e nenhum '+
+        'dinheiro muda de mãos.</p></div>'+
+      (nfcAvailable()
+        ? '<p class="inset small dim" style="margin-top:.9rem;font-weight:700">'+icon("nfc",15)+
+          ' Ao confirmar: aproxime primeiro o cartão de quem caiu na Vingança, depois o de quem vai pagar.</p>'
+        : manualPlayerChipsHtml("Quem caiu na Vingança?")+
+          manualDestChipsHtml("Quem vai pagar a vingança?")+
+          (vitimaFolha
+            ? '<p class="small" style="margin-top:.8rem;font-weight:700">'+esc(vitimaFolha.nome)+
+              ' tem '+fmt(vitimaFolha.saldo)+': '+(vitimaFolha.saldo >= s.vingancaValor
+                ? 'paga '+fmt(s.vingancaValor)+' para '+esc(atacanteFolha.nome)+'.'
+                : 'não cobre os '+fmt(s.vingancaValor)+' — a tela vai oferecer registrar que voltou 10 casas.')+'</p>'
+            : ""));
+  } else if (sheet.kind === "riqueza"){
+    var valorR = Math.round(Number(sheet.riquezaValor)) || 0;
+    var metadeFolha = Math.round(valorR / 2);
+    var apresentadorFolha = playerById(sheet.playerId) || sel;
+    body =
+      '<div class="stack" style="margin-top:1rem" role="group" aria-label="Tipo do cartão de riqueza">'+
+      RIQUEZA_TIPOS.filter(function(t){ return t.key !== "definir"; }).map(function(t){
+        var ativo = sheet.tipoRiqueza === t.key;
+        return '<button type="button" class="prof-option" aria-pressed="'+ativo+'" '+
+          'data-action="sheet-riqueza-tipo" data-tipo="'+t.key+'" aria-label="'+t.label+'">'+
+          '<span style="color:var(--gold)">'+icon("gem",20)+'</span>'+
+          '<span class="grow"><span style="font-weight:800">'+t.label+'</span>'+
+          '<span class="tiny dim" style="display:block">'+t.nota+'</span></span>'+
+          (ativo ? icon("check",19) : "")+'</button>';
+      }).join("")+'</div>'+
+      (sheet.tipoRiqueza !== "isencao"
+        ? '<label style="display:block;margin-top:1rem"><span class="label">'+
+            (sheet.tipoRiqueza === "lucros"
+              ? 'Valor do lucro que o outro vai receber ('+fmt(s.riquezaLimiar)+' ou mais)'
+              : 'Valor da despesa que você vai pagar (acima de '+fmt(s.riquezaLimiar)+')')+'</span>'+
+            '<span class="money-field">$ <input type="number" inputmode="numeric" min="0" '+
+            'data-riqueza-valor value="'+esc(sheet.riquezaValor)+'" '+
+            'aria-label="Valor do lucro ou da despesa"></span></label>'+
+          '<div class="quick-amounts" style="justify-content:flex-start" aria-label="Valores rápidos">'+
+            [10000,20000,50000,100000].map(function(v){
+              return '<button type="button" aria-pressed="'+(valorR===v)+'" '+
+                'data-action="sheet-riqueza-quick" data-v="'+v+'">'+fmt(v)+'</button>';
+            }).join("")+'</div>'+
+          (valorR > 0
+            ? '<p class="small" style="margin-top:.7rem;font-weight:700">Metade: '+fmt(metadeFolha)+
+              ' — é o que muda de mãos. O cartão usado é consumido.</p>'
+            : "")
+        : '<div class="inset" style="margin-top:1rem"><p class="small" style="font-weight:700">'+
+            'Nenhum dinheiro muda de mãos: a isenção é consumida e o cartão de quem tentou usar '+
+            'Lucros/Despesa não é consumido.</p></div>')+
+      (nfcAvailable()
+        ? '<p class="inset small dim" style="margin-top:.9rem;font-weight:700">'+icon("nfc",15)+
+          (sheet.tipoRiqueza === "isencao"
+            ? ' Ao confirmar: aproxime primeiro o cartão de quem tentou usar Lucros/Despesa, depois o de quem apresentou a Isenção.'
+            : ' Ao confirmar: aproxime primeiro o cartão de quem apresenta o cartão, depois o do outro jogador.')+'</p>'
+        : manualPlayerChipsHtml(sheet.tipoRiqueza === "isencao"
+            ? "Quem tentou usar Lucros/Despesa?" : "Quem apresenta o cartão?")+
+          manualDestChipsHtml(sheet.tipoRiqueza === "isencao"
+            ? "Quem apresentou a Isenção?" : "O outro jogador")+
+          '<p class="tiny dim" style="margin-top:.6rem">'+esc(apresentadorFolha.nome)+
+            ' tem: '+esc(riquezaLabel(apresentadorFolha))+'.</p>');
+  } else if (sheet.kind === "milionario"){
+    var primeiroFolha = primeiroMilionario();
+    body =
+      '<div class="inset" style="margin-top:1rem"><p class="small" style="font-weight:700">'+
+      (primeiroFolha
+        ? 'O primeiro Milionário já é '+esc(primeiroFolha.nome)+' (número da sorte '+game.numeroSorte+
+          '). Quem chegou agora é registrado sem bônus nem número da sorte.'
+        : 'O primeiro a chegar recebe o bônus de '+fmt(s.milionarioBonus)+
+          ' e gira a roleta para definir o número da sorte: toda vez que outro jogador tirar esse '+
+          'número, paga '+fmt(s.numeroSorteValor)+' para ele.')+'</p></div>'+
+      (primeiroFolha ? ""
+        : '<p class="label" style="margin-top:1.1rem">Roleta do número da sorte — informe o número que saiu</p>'+
+          numeroGridHtml("sheet-final-numero", sheet.roletaResultado ? [sheet.roletaResultado] : [],
+            "Número da sorte do primeiro Milionário", sheet.girandoFinal)+
+          '<div class="spin-row">'+
+            '<span class="spin-display'+(sheet.girandoFinal ? " spinning" : "")+'" aria-label="Número da roleta">'+
+              (sheet.roletaResultado || "?")+'</span>'+
+            '<div class="grow"><p class="small dim">Toque no número da roleta física ou sorteie no app.</p>'+
+              '<button type="button" class="btn btn-gold" style="margin-top:.55rem" '+
+                'data-action="sheet-final-sortear" data-campo="roletaResultado" '+
+                (sheet.girandoFinal ? "disabled" : "")+'>'+
+                icon("dice",18)+' '+(sheet.girandoFinal ? "Girando…" : "Sortear no app")+'</button>'+
+            '</div></div>')+
+      (nfcAvailable()
+        ? '<p class="inset small dim" style="margin-top:.9rem;font-weight:700">'+icon("nfc",15)+
+          ' Ao confirmar, aproxime o cartão de quem chegou ao Milionário.</p>'
+        : manualPlayerChipsHtml("Quem chegou ao Milionário?"));
+  } else if (sheet.kind === "numero-sorte"){
+    var primeiroSorte = primeiroMilionario();
+    body =
+      '<div class="inset" style="margin-top:1rem"><p class="small" style="font-weight:700">'+
+      (primeiroSorte
+        ? 'Saiu o '+game.numeroSorte+', número da sorte de '+esc(primeiroSorte.nome)+
+          ': quem tirou esse número paga '+fmt(s.numeroSorteValor)+' para ele.'
+        : 'Ainda não há primeiro Milionário com número da sorte.')+'</p></div>'+
+      (nfcAvailable()
+        ? '<p class="inset small dim" style="margin-top:.9rem;font-weight:700">'+icon("nfc",15)+
+          ' Ao confirmar, aproxime o cartão de quem tirou o número da sorte.</p>'
+        : manualPlayerChipsHtml("Quem tirou o número da sorte?"));
+  } else if (sheet.kind === "magnata"){
+    body =
+      '<div class="inset" style="margin-top:1rem"><p class="small" style="font-weight:700">'+
+        'Arriscar tudo num número da roleta.</p>'+
+        '<p class="small dim" style="margin-top:.25rem">Se acertar, vence e encerra a partida. '+
+        'Se errar, o banqueiro recolhe tudo — saldo, ação, seguros e cartões — e o jogador faliu, '+
+        'fora das operações e do ranking.</p></div>'+
+      '<p class="label" style="margin-top:1.1rem">Número escolhido na aposta</p>'+
+      numeroGridHtml("sheet-magnata-escolhido", sheet.numeroEscolhido ? [sheet.numeroEscolhido] : [],
+        "Número escolhido no Magnata", sheet.girandoFinal)+
+      '<p class="label" style="margin-top:1.1rem">Número que saiu na roleta</p>'+
+      numeroGridHtml("sheet-final-numero", sheet.roletaResultado ? [sheet.roletaResultado] : [],
+        "Número que saiu na roleta do Magnata", sheet.girandoFinal)+
+      '<div class="spin-row">'+
+        '<span class="spin-display'+(sheet.girandoFinal ? " spinning" : "")+'" aria-label="Número da roleta">'+
+          (sheet.roletaResultado || "?")+'</span>'+
+        '<div class="grow"><p class="small dim">Toque no número da roleta física ou sorteie no app.</p>'+
+          '<button type="button" class="btn btn-gold" style="margin-top:.55rem" '+
+            'data-action="sheet-final-sortear" data-campo="roletaResultado" '+
+            (sheet.girandoFinal ? "disabled" : "")+'>'+
+            icon("dice",18)+' '+(sheet.girandoFinal ? "Girando…" : "Sortear no app")+'</button>'+
+        '</div></div>'+
+      (sheet.numeroEscolhido && sheet.roletaResultado && !sheet.girandoFinal
+        ? '<div class="result-banner '+(sheet.numeroEscolhido === sheet.roletaResultado ? "win" : "lose")+'">'+
+            '<p class="display" style="font-weight:800">'+
+            (sheet.numeroEscolhido === sheet.roletaResultado
+              ? 'Acertou o '+sheet.roletaResultado+' — Magnata vencedor, partida encerrada!'
+              : 'Apostou no '+sheet.numeroEscolhido+', saiu '+sheet.roletaResultado+
+                ' — o banqueiro recolhe tudo e ele faliu.')+'</p></div>'
+        : "")+
+      (nfcAvailable()
+        ? '<p class="inset small dim" style="margin-top:.9rem;font-weight:700">'+icon("nfc",15)+
+          ' Ao confirmar, aproxime o cartão de quem arrisca tudo no Magnata.</p>'
+        : manualPlayerChipsHtml("Quem arrisca tudo no Magnata?"));
   } else {
     var amountNum = Number(sheet.amount) || 0;
     var quickVals = [1000,5000,10000,20000,50000];
@@ -2989,19 +4033,26 @@ function sheetHtml(){
   }
 
   var confirmLabel = nfcAvailable()
-    ? (sheet.kind === "transferir" ? "Confirmar e aproximar os cartões"
+    ? (DOIS_CARTOES.indexOf(sheet.kind) >= 0 ? "Confirmar e aproximar os cartões"
                                     : "Confirmar e aproximar o cartão")
     : {
     receber:"Confirmar recebimento", pagar:"Confirmar pagamento",
     transferir:"Confirmar transferência", pagamento:"Confirmar Dia do Pagamento",
     venderAcao:"Confirmar venda", indenizacao:"Creditar indenização",
-    filho:"Registrar nascimento", juizo:"Creditar Dia do Juízo",
-    casamento:"Registrar casamento"
+    filho:"Registrar nascimento", juizo:"Fazer o Dia do Juízo",
+    casamento:"Registrar casamento",
+    "ponte-atravessar":"Registrar travessia", "ponte-pagar":"Pagar pedágio",
+    vinganca:"Cobrar a vingança", riqueza:"Usar o cartão",
+    milionario:"Registrar Milionário", "numero-sorte":"Cobrar o número da sorte",
+    magnata:"Confirmar o Magnata"
   }[sheet.kind];
   var confirmClass = sheet.kind === "pagar" ? "btn-danger"
     : sheet.kind === "pagamento" || sheet.kind === "indenizacao" ? "btn-gold" : "btn-positive";
-  if (sheet.kind === "transferir" || sheet.kind === "venderAcao" || sheet.kind === "filho") confirmClass = "btn-felt";
-  if (sheet.kind === "juizo" || sheet.kind === "casamento") confirmClass = "btn-gold";
+  if (sheet.kind === "transferir" || sheet.kind === "venderAcao" || sheet.kind === "filho" ||
+      sheet.kind === "ponte-atravessar" || sheet.kind === "numero-sorte") confirmClass = "btn-felt";
+  if (sheet.kind === "juizo" || sheet.kind === "casamento" || sheet.kind === "ponte-pagar" ||
+      sheet.kind === "riqueza" || sheet.kind === "milionario") confirmClass = "btn-gold";
+  if (sheet.kind === "vinganca" || sheet.kind === "magnata") confirmClass = "btn-danger";
 
   return '<div class="overlay" data-action="overlay-close"><div class="sheet" role="dialog" aria-modal="true" '+
     'aria-label="'+esc(title)+'" data-stop>'+
@@ -3013,7 +4064,19 @@ function sheetHtml(){
         : sheet.kind==="filho"
         ? 'Escolha quem nasceu: o pino entra no carro e cada adversário paga o presente.'
         : sheet.kind==="juizo"
-        ? 'O acerto dos filhos no fim do caminho.'
+        ? 'O acerto final: filhos creditados e promissórias quitadas de uma vez.'
+        : sheet.kind==="ponte-atravessar" || sheet.kind==="ponte-pagar"
+        ? 'O pedágio é do primeiro que atravessou totalmente a ponte.'
+        : sheet.kind==="vinganca"
+        ? 'Quem para na casa exige o valor de um jogador escolhido — sem empréstimo para pagar.'
+        : sheet.kind==="riqueza"
+        ? 'Metade do lucro ou da despesa muda de mãos; a Isenção protege de pagar.'
+        : sheet.kind==="milionario"
+        ? 'Bônus e número da sorte são só do primeiro a chegar.'
+        : sheet.kind==="numero-sorte"
+        ? 'Quem tira o número da sorte do primeiro Milionário paga para ele.'
+        : sheet.kind==="magnata"
+        ? 'Tudo ou nada: acertar vence a partida, errar é falência.'
         : nfcAvailable()
         ? (sheet.kind==="transferir"
             ? 'Digite o valor: quem paga e quem recebe são identificados pelos cartões, nessa ordem.'
@@ -3032,6 +4095,66 @@ function confirmSheet(){
   var descEl = $("[data-sheet-desc]");
   var desc = descEl ? descEl.value.trim() : "";
   var amount = Number(sheet.amount) || 0;
+  syncRiquezaValor();
+
+  var NOVAS = ["ponte-atravessar","ponte-pagar","vinganca","riqueza",
+               "milionario","numero-sorte","magnata"];
+  if (NOVAS.indexOf(sheet.kind) >= 0){
+    function folhaErro(msg){ sheet.error = msg; render(); }
+    if (sheet.kind === "riqueza" && sheet.tipoRiqueza !== "isencao"){
+      var valorRiqueza = Math.round(Number(sheet.riquezaValor)) || 0;
+      if (valorRiqueza <= 0)
+        return folhaErro(sheet.tipoRiqueza === "lucros"
+          ? "Informe o valor do lucro que o outro vai receber."
+          : "Informe o valor da despesa que você vai pagar.");
+      if (sheet.tipoRiqueza === "lucros" && valorRiqueza < s.riquezaLimiar)
+        return folhaErro("Dividindo os Lucros só vale para lucro de " + fmt(s.riquezaLimiar) +
+          " ou mais.");
+      if (sheet.tipoRiqueza === "despesa" && valorRiqueza <= s.riquezaLimiar)
+        return folhaErro("Dividindo a Despesa só vale para despesa acima de " +
+          fmt(s.riquezaLimiar) + ".");
+    }
+    if (sheet.kind === "milionario" && !game.primeiroMilionarioId && !sheet.roletaResultado)
+      return folhaErro("Informe o número que saiu na roleta do número da sorte ou sorteie no app.");
+    if (sheet.kind === "magnata"){
+      if (!sheet.numeroEscolhido)
+        return folhaErro("Escolha o número da aposta no Magnata.");
+      if (!sheet.roletaResultado)
+        return folhaErro("Informe o número que saiu na roleta ou sorteie no app.");
+    }
+    if (sheet.girandoFinal)
+      return folhaErro("A roleta ainda está girando — espere parar.");
+    if (nfcAvailable()){
+      startCardWait(sheet.kind, {
+        tipo:sheet.tipoRiqueza,
+        valor:Math.round(Number(sheet.riquezaValor)) || 0,
+        n:sheet.roletaResultado,
+        escolhido:sheet.numeroEscolhido,
+        resultado:sheet.roletaResultado
+      });
+      return;
+    }
+    var jogadorN = playerById(sheet.playerId) || sel;
+    var outroN = playerById(sheet.destId);
+    var resultadoN;
+    if (sheet.kind === "ponte-atravessar") resultadoN = executarAtravessarPonte(jogadorN);
+    else if (sheet.kind === "ponte-pagar") resultadoN = executarPagarPedagio(jogadorN);
+    else if (sheet.kind === "numero-sorte") resultadoN = executarNumeroSorte(jogadorN);
+    else if (sheet.kind === "milionario") resultadoN = executarMilionario(jogadorN, sheet.roletaResultado);
+    else if (sheet.kind === "magnata")
+      resultadoN = executarMagnata(jogadorN, sheet.numeroEscolhido, sheet.roletaResultado);
+    else if (!outroN || outroN.id === jogadorN.id)
+      return folhaErro("Escolha o outro jogador da operação.");
+    else if (sheet.kind === "vinganca") resultadoN = executarVinganca(jogadorN, outroN);
+    else resultadoN = executarRiqueza(jogadorN, outroN, sheet.tipoRiqueza,
+      Math.round(Number(sheet.riquezaValor)) || 0);
+    if (resultadoN.error) return folhaErro(resultadoN.error);
+    sheet = null;
+    if (resultadoN.voltar) pendingVoltar = resultadoN.voltar;
+    if (resultadoN.result) opResult = resultadoN.result;
+    render();
+    return;
+  }
 
   if (sheet.kind === "filho" || sheet.kind === "juizo" || sheet.kind === "casamento"){
     if (sheet.kind === "casamento" && !sheet.roletaCasamento){
@@ -3068,10 +4191,17 @@ function confirmSheet(){
     /* Maquininha: valor primeiro, cartão identifica quem opera. */
     sheet.desc = desc;
     startCardWait(sheet.kind, { amount:amount, desc:desc,
-      cobrarJuros:sheet.cobrarJuros, seguro:sheet.seguro });
+      cobrarJuros:sheet.cobrarJuros, seguro:sheet.seguro,
+      ganharRiqueza: sheet.kind === "pagamento" && sheet.ganharRiqueza
+        ? sheet.tipoRiquezaGanho : null });
     return;
   }
   var kind = sheet.kind, destId = sheet.destId, cobrar = sheet.cobrarJuros, seguroKey = sheet.seguro;
+  var ganharRiqueza = kind === "pagamento" && sheet.ganharRiqueza ? sheet.tipoRiquezaGanho : null;
+  if (sel.falido){
+    sheet.error = sel.nome + " faliu e está fora do jogo. Selecione outro jogador na Mesa.";
+    render(); return;
+  }
   sheet = null;
 
   mutate(function(core){
@@ -3096,6 +4226,13 @@ function confirmSheet(){
         p.saldo -= juros;
         pushTx(core, p, "juros", "Juros das promissórias (" + p.promissorias + ")", -juros);
       }
+      if (ganharRiqueza){
+        p.riqueza = riquezaDe(p);
+        p.riqueza[ganharRiqueza] += 1;
+        pushTx(core, p, "riqueza-ganho",
+          "Parou exatamente no Dia do Pagamento — ganhou 1 cartão de riqueza (" +
+          riquezaTipoLabel(ganharRiqueza).toLowerCase() + ")", 0);
+      }
     } else if (kind === "venderAcao"){
       p.temAcao = false; p.saldo += amount;
       pushTx(core, p, "acao-venda", desc || "Venda da ação", amount);
@@ -3113,7 +4250,8 @@ function confirmSheet(){
     pagar: sel.nome + " pagou " + fmt(amount) + ". Saldo: " + fmt(after.saldo) + "." +
       (after.saldo < 0 ? " Saldo negativo — uma promissória no Banco resolve." : ""),
     transferir: "Transferência de " + fmt(amount) + " feita.",
-    pagamento: sel.nome + " recebeu o salário de " + fmt(sel.salario) + ". Saldo: " + fmt(after.saldo) + ".",
+    pagamento: sel.nome + " recebeu o salário de " + fmt(sel.salario) + ". Saldo: " + fmt(after.saldo) + "." +
+      (ganharRiqueza ? " Ganhou 1 cartão de riqueza (" + riquezaTipoLabel(ganharRiqueza).toLowerCase() + ")." : ""),
     venderAcao: sel.nome + " vendeu a ação por " + fmt(amount) + ".",
     indenizacao: "Indenização de " + fmt(amount) + " creditada para " + sel.nome + "."
   };
@@ -3215,7 +4353,7 @@ function render(){
     modal.innerHTML = '<div class="overlay" data-action="overlay-close"><div class="sheet" role="dialog" '+
       'aria-modal="true" aria-label="Começar nova partida" data-stop>'+
       '<h2>Começar nova partida?</h2>'+
-      '<p class="small dim" style="margin-top:.5rem">Saldos, casamento, filhos, ações, promissórias, seguros, profissões, '+
+      '<p class="small dim" style="margin-top:.5rem">Saldos, casamento, filhos, pedágio, cartões de riqueza, milionários, falências, ações, promissórias, seguros, profissões, '+
       'vínculos de tag e histórico desta partida serão apagados deste navegador.</p>'+
       '<div class="grid2" style="margin-top:1.1rem">'+
         '<button type="button" class="btn btn-plain" data-action="new-game-cancel">Voltar</button>'+
@@ -3223,6 +4361,8 @@ function render(){
       '</div></div></div>';
   } else if (cardWait){
     modal.innerHTML = cardWaitHtml();
+  } else if (pendingVoltar){
+    modal.innerHTML = pendingVoltarHtml();
   } else if (opResult){
     modal.innerHTML = opResultHtml();
   } else if (sheet){
@@ -3245,6 +4385,7 @@ document.addEventListener("click", function(ev){
   if (action === "overlay-close"){
     if (ev.target === el){
       if (cardWait) cancelCardWait();
+      else if (pendingVoltar){ pendingVoltar = null; render(); }
       else if (opResult){ opResult = null; render(); }
       else { sheet = null; showProf = false; confirmNew = false; render(); }
     }
@@ -3375,14 +4516,46 @@ document.addEventListener("click", function(ev){
     }
     case "sheet-dest": {
       var d4 = $("[data-sheet-desc]"); if (d4) sheet.desc = d4.value;
-      sheet.destId = id; render(); break;
+      syncRiquezaValor();
+      sheet.destId = id; sheet.error = ""; render(); break;
     }
     case "sheet-confirm": confirmSheet(); break;
     case "sheet-filho-opcao":
       sheet.pinos = el.getAttribute("data-pinos").split(",");
       sheet.error = ""; render(); break;
     case "sheet-player":
-      sheet.playerId = id; sheet.error = ""; render(); break;
+      syncRiquezaValor();
+      sheet.playerId = id; sheet.error = "";
+      if (sheet.destId === id){
+        var outrosDest = ativos().filter(function(p){ return p.id !== id; });
+        sheet.destId = outrosDest.length ? outrosDest[0].id : null;
+      }
+      render(); break;
+    case "sheet-riqueza-tipo":
+      syncRiquezaValor();
+      sheet.tipoRiqueza = el.getAttribute("data-tipo"); sheet.error = ""; render(); break;
+    case "sheet-riqueza-quick":
+      sheet.riquezaValor = el.getAttribute("data-v"); sheet.error = ""; render(); break;
+    case "sheet-final-numero":
+      syncRiquezaValor();
+      sheet.roletaResultado = Number(el.getAttribute("data-n")); sheet.error = ""; render(); break;
+    case "sheet-magnata-escolhido":
+      sheet.numeroEscolhido = Number(el.getAttribute("data-n")); sheet.error = ""; render(); break;
+    case "sheet-final-sortear":
+      sortearFinal(el.getAttribute("data-campo") || "roletaResultado"); break;
+    case "voltar-confirm": {
+      var pv = pendingVoltar;
+      pendingVoltar = null;
+      if (pv){
+        var atq = playerById(pv.atacanteId), vit = playerById(pv.vitimaId);
+        if (atq && vit) opResult = registrarVoltou10(atq, vit).result;
+      }
+      render(); break;
+    }
+    case "voltar-cancel":
+      pendingVoltar = null; render();
+      toast("Nada foi registrado — a vingança ficou sem efeito na maquininha.");
+      break;
     case "sheet-conjuge-opcao":
       sheet.pinoConjuge = el.getAttribute("data-pino"); sheet.error = ""; render(); break;
     case "sheet-casamento-roleta":
@@ -3481,6 +4654,92 @@ document.addEventListener("click", function(ev){
       break;
     }
 
+    /* riqueza e final: correções nos Ajustes */
+    case "riqueza-mais": case "riqueza-menos": {
+      var tipoR = el.getAttribute("data-tipo");
+      var jogRiq = playerById(id);
+      if (!jogRiq || !RIQUEZA_TIPOS.some(function(t){ return t.key === tipoR; })) break;
+      var deltaR = action === "riqueza-mais" ? 1 : -1;
+      if (deltaR < 0 && !riquezaDe(jogRiq)[tipoR]) break;
+      mutate(function(core){
+        var t = core.players.filter(function(x){ return x.id===id; })[0];
+        t.riqueza = riquezaDe(t);
+        t.riqueza[tipoR] = Math.max(0, t.riqueza[tipoR] + deltaR);
+        pushTx(core, t, "riqueza-correcao",
+          "Correção: " + (deltaR > 0 ? "adicionado 1 cartão " : "removido 1 cartão ") +
+          riquezaTipoLabel(tipoR) + " (agora: " + riquezaLabel(t) + ")", 0);
+      });
+      toast(jogRiq.nome + " agora tem: " + riquezaLabel(playerById(id)) + ".");
+      break;
+    }
+    case "ponte-dono-marcar": {
+      var jogPonte = playerById(id);
+      if (!jogPonte) break;
+      mutate(function(core){
+        var t = core.players.filter(function(x){ return x.id===id; })[0];
+        core.ponteDonoId = id;
+        if (!Array.isArray(core.ponteOrdem)) core.ponteOrdem = [];
+        if (core.ponteOrdem.indexOf(id) < 0) core.ponteOrdem.push(id);
+        pushTx(core, t, "ponte-correcao",
+          "Correção: marcado como dono do pedágio da ponte", 0);
+      });
+      toast(jogPonte.nome + " agora é o dono do pedágio (correção registrada).");
+      break;
+    }
+    case "ponte-dono-remover": {
+      var jogPonte2 = playerById(id);
+      if (!jogPonte2 || game.ponteDonoId !== id) break;
+      mutate(function(core){
+        var t = core.players.filter(function(x){ return x.id===id; })[0];
+        core.ponteDonoId = null;
+        pushTx(core, t, "ponte-correcao",
+          "Correção: pedágio da ponte retirado — ficou sem dono", 0);
+      });
+      toast("Pedágio retirado de " + jogPonte2.nome + " (correção registrada).");
+      break;
+    }
+    case "milionario-marcar": {
+      var jogMil = playerById(id);
+      if (!jogMil || jogMil.milionario) break;
+      mutate(function(core){
+        var t = core.players.filter(function(x){ return x.id===id; })[0];
+        t.milionario = true;
+        pushTx(core, t, "milionario-correcao",
+          "Correção: marcado como Milionário, sem bônus nem número da sorte", 0);
+      });
+      toast(jogMil.nome + " marcado como Milionário (correção, sem bônus).");
+      break;
+    }
+    case "milionario-desfazer": {
+      var jogMil2 = playerById(id);
+      if (!jogMil2 || !jogMil2.milionario) break;
+      var eraPrimeiro = game.primeiroMilionarioId === id;
+      mutate(function(core){
+        var t = core.players.filter(function(x){ return x.id===id; })[0];
+        t.milionario = false;
+        if (core.primeiroMilionarioId === id){
+          core.primeiroMilionarioId = null; core.numeroSorte = null;
+        }
+        pushTx(core, t, "milionario-correcao",
+          "Correção: registro de Milionário desfeito" +
+          (eraPrimeiro ? " (era o primeiro — número da sorte apagado; bônus já pago não foi alterado)" : ""), 0);
+      });
+      toast("Registro de Milionário de " + jogMil2.nome + " desfeito (correção registrada).");
+      break;
+    }
+    case "falido-reverter": {
+      var jogFal = playerById(id);
+      if (!jogFal || !jogFal.falido) break;
+      mutate(function(core){
+        var t = core.players.filter(function(x){ return x.id===id; })[0];
+        t.falido = false;
+        pushTx(core, t, "falencia-correcao",
+          "Correção: falência revertida — voltou ao jogo (saldo e bens recolhidos não foram restaurados; use Desfazer para voltar tudo)", 0);
+      });
+      toast(jogFal.nome + " voltou ao jogo (correção registrada).");
+      break;
+    }
+
     /* profissão */
     case "open-prof":
       if (nfcAvailable()) startCardWait("prof", {});
@@ -3557,6 +4816,7 @@ document.addEventListener("click", function(ev){
     /* banco: ações e bolsa */
     case "acao-comprar": {
       if (nfcAvailable()){ startCardWait("acao-comprar", {}); break; }
+      if (selected().falido){ toast(selected().nome + " faliu e está fora do jogo."); break; }
       var selA = selected(), preco = game.settings.precoAcao;
       mutate(function(core){
         var p = core.players.filter(function(x){ return x.id===selA.id; })[0];
@@ -3569,6 +4829,7 @@ document.addEventListener("click", function(ev){
     case "roleta": roleta = Number(el.getAttribute("data-n")); render(); break;
     case "bolsa-confirm": {
       if (nfcAvailable()){ startCardWait("bolsa", { n:roleta }); break; }
+      if (selected().falido){ toast(selected().nome + " faliu e está fora do jogo."); break; }
       var selB = selected(), sB = game.settings, n = roleta;
       var valor = n <= 3 ? -sB.bolsaBaixa : n <= 6 ? 0 : sB.bolsaAlta;
       roleta = null;
@@ -3588,6 +4849,7 @@ document.addEventListener("click", function(ev){
     /* banco: empréstimos */
     case "emprestimo-pegar": {
       if (nfcAvailable()){ startCardWait("emprestimo-pegar", {}); break; }
+      if (selected().falido){ toast(selected().nome + " faliu e está fora do jogo."); break; }
       var selE = selected();
       mutate(function(core){
         var p = core.players.filter(function(x){ return x.id===selE.id; })[0];
@@ -3600,6 +4862,7 @@ document.addEventListener("click", function(ev){
     }
     case "emprestimo-quitar": {
       if (nfcAvailable()){ startCardWait("emprestimo-quitar", {}); break; }
+      if (selected().falido){ toast(selected().nome + " faliu e está fora do jogo."); break; }
       var selQ = selected();
       mutate(function(core){
         var p = core.players.filter(function(x){ return x.id===selQ.id; })[0];
@@ -3612,6 +4875,7 @@ document.addEventListener("click", function(ev){
     }
     case "emprestimo-quitar-todas": {
       if (nfcAvailable()){ startCardWait("emprestimo-quitar-todas", {}); break; }
+      if (selected().falido){ toast(selected().nome + " faliu e está fora do jogo."); break; }
       var selT = selected(), qtd = selT.promissorias;
       var total = qtd * game.settings.promissoriaPagamento;
       mutate(function(core){
@@ -3631,6 +4895,7 @@ document.addEventListener("click", function(ev){
       var sg = SEGUROS.filter(function(x){ return x.key===el.getAttribute("data-seguro"); })[0];
       if (!sg) break;
       if (nfcAvailable()){ startCardWait(action, { seguro:sg.key }); break; }
+      if (selected().falido){ toast(selected().nome + " faliu e está fora do jogo."); break; }
       var selS = selected();
       if (action === "seguro-comprar"){
         mutate(function(core){
@@ -3665,6 +4930,10 @@ document.addEventListener("click", function(ev){
       mutate(function(core){
         core.players = core.players.filter(function(x){ return x.id!==id; });
         if (core.selectedId === id) core.selectedId = core.players[0].id;
+        if (core.ponteDonoId === id) core.ponteDonoId = null;
+        core.ponteOrdem = (core.ponteOrdem || []).filter(function(x){ return x !== id; });
+        if (core.primeiroMilionarioId === id){ core.primeiroMilionarioId = null; core.numeroSorte = null; }
+        if (core.magnataId === id){ core.magnataId = null; core.partidaEncerrada = false; }
       });
       toast((gone ? gone.nome : "Jogador") + " saiu da partida.");
       break;
@@ -3734,7 +5003,7 @@ document.addEventListener("click", function(ev){
       stopScan();
       game = null; confirmNew = false; sheet = null; showProf = false;
       cardWait = null; opResult = null; clearTimeout(cardTimer);
-      unknownTag = null; roleta = null; profDraft = null; confirmRemoveFilho = null; confirmRemoveCasamento = null; tab = "mesa";
+      unknownTag = null; roleta = null; profDraft = null; confirmRemoveFilho = null; confirmRemoveCasamento = null; pendingVoltar = null; tab = "mesa";
       sorteio = freshSorteio(); diaSorte = freshDiaSorte();
       setup = { drafts:[{nome:"",cor:"vermelho",profissaoId:""},{nome:"",cor:"azul",profissaoId:""}],
                 saldo:"10000", salario:"12000", error:"" };
@@ -3748,6 +5017,12 @@ document.addEventListener("change", function(ev){
   var el = ev.target;
   if (el.hasAttribute && el.hasAttribute("data-sheet-juros") && sheet){
     sheet.cobrarJuros = el.checked; render(); return;
+  }
+  if (el.hasAttribute && el.hasAttribute("data-sheet-ganhar-riqueza") && sheet){
+    sheet.ganharRiqueza = el.checked; render(); return;
+  }
+  if (el.hasAttribute && el.hasAttribute("data-sheet-riqueza-tipo") && sheet){
+    sheet.tipoRiquezaGanho = el.value; render(); return;
   }
   if (!game || !el.getAttribute) return;
 
@@ -3802,6 +5077,8 @@ document.addEventListener("submit", function(ev){
         saldo:core.settings.saldoInicial, salario:core.settings.salarioPadrao,
         profissaoId:null, profissaoNome:null, temAcao:false, promissorias:0,
         filhos:[], diaJuizoRecebido:false, casado:false, conjugePino:null,
+        riqueza:{ lucros:0, despesa:0, isencao:0, definir:1 },
+        milionario:false, falido:false,
         seguroCarro:false, seguroCasa:false, seguroVida:false, tagId:null
       });
     });
@@ -3838,6 +5115,7 @@ document.addEventListener("submit", function(ev){
 document.addEventListener("keydown", function(ev){
   if (ev.key !== "Escape") return;
   if (cardWait) cancelCardWait();
+  else if (pendingVoltar){ pendingVoltar = null; render(); }
   else if (opResult){ opResult = null; render(); }
   else if (sheet || showProf || confirmNew){
     sheet = null; showProf = false; confirmNew = false; render();
